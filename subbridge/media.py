@@ -31,8 +31,8 @@ def probe(path: Path) -> dict:
             "audio": "Audio:" in info}
 
 
-def extract_audio(source: Path, out: Path) -> Path:
-    done = _run(["-i", source, "-vn", "-ac", "1", "-ar", "16000", out])
+def extract_audio(source: Path, out: Path, rate: int = 16000, channels: int = 1) -> Path:
+    done = _run(["-i", source, "-vn", "-ac", channels, "-ar", rate, "-c:a", "pcm_s16le", out])
     if done.returncode:
         raise RuntimeError("Không tách được âm thanh: " + done.stderr.strip()[-300:])
     return out

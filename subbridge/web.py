@@ -38,6 +38,7 @@ HOME = """<h1>SubBridge</h1>
 <p><label><input type="checkbox" name="speakers"> Phân biệt người nói</label>
 <label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
 <label><input type="checkbox" name="review"> AI soát lại bản dịch</label></p>
+<p><label><input type="checkbox" name="music"> Nhạc to, tách giọng trước khi nghe (chậm hơn, chỉ bật khi thấy mất chữ)</label></p>
 <p><label><input type="checkbox" name="bilingual"> Song ngữ</label>
 <label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
 <label><input type="checkbox" name="burn"> Gắn vào video</label></p>
@@ -68,7 +69,7 @@ if (form) form.onsubmit = e => {
   const q = new URLSearchParams({name: f.name, to: form.to.value, source: form.source.value, style: form.style.value,
     look: form.look.value, note: form.note.value});
   if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
-  for (const k of ["bilingual", "fix", "burn", "review"]) if (form[k].checked) q.set(k, "1");
+  for (const k of ["bilingual", "fix", "burn", "review", "music"]) if (form[k].checked) q.set(k, "1");
   const x = new XMLHttpRequest();
   x.open("POST", "/create?" + q);
   x.setRequestHeader("X-Token", token);
@@ -364,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             return pipeline.make(source, options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
                                  options.get("style", "natural"), options.get("note", "")[:4000],
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
-                                 bool(options.get("burn")), speakers, bool(options.get("review")))["id"]
+                                 bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")))["id"]
 
         start(work)
         self._reply(202, "Đã nhận")

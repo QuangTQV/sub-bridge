@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import config, media, segment, speakers as voices, subtitles, transcribe, translate
+from . import config, media, segment, separate, speakers as voices, subtitles, transcribe, translate
 
 log = logging.getLogger("subbridge.pipeline")
 SUBTITLE_FILES = (".srt", ".vtt")
@@ -45,9 +45,10 @@ def tag(language: str) -> str:
     return re.sub(r"[^\w-]+", "-", language.strip().lower()).strip("-")[:30] or "sub"
 
 
-def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0) -> tuple[list[dict], str, dict]:
+def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
+              music: bool = False) -> tuple[list[dict], str, dict]:
     """(phụ đề gốc, mã ngôn ngữ, thông tin file). File .srt/.vtt thì đọc thẳng.
-    speakers: 0 = không phân biệt, -1 = tự đoán số người, N = đúng N người."""
+    speakers: 0 = không phân biệt, -1 = tự đoán số người, N = đúng N người. music: tách giọng khỏi nhạc trước khi nghe."""
     saved = read_json(folder / "cues.json")
     if source.suffix.lower() in SUBTITLE_FILES:
         if speakers:
@@ -59,20 +60,20 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0)
 
     info = media.probe(source)
     model = config.get("WHISPER_MODEL", "large-v3-turbo")
-    wanted = {"model": model, "asked": language, "speakers": speakers}
+    wanted = {"model": model, "asked": language, "speakers": speakers, "music": music}
     if saved and all(saved.get(k, 0) == v for k, v in wanted.items()):
         return saved["cues"], saved["language"], info
     if not info["audio"]:
         raise RuntimeError("File không có tiếng nên không tạo được phụ đề")
     heard = read_json(folder / "heard.json")
-    if heard and (heard.get("model"), heard.get("asked")) != (model, language):
+    if heard and (heard.get("model"), heard.get("asked"), heard.get("music", False)) != (model, language, music):
         heard = None
     audio = folder / "audio.wav"
     if heard is None or speakers:
         log.info("Đang tách âm thanh")
-        media.extract_audio(source, audio)
+        (separate.vocals if music else media.extract_audio)(source, audio)
     if heard is None:
-        heard = {**transcribe.transcribe(audio, language, info["duration"]), "model": model, "asked": language}
+        heard = {**transcribe.transcribe(audio, language, info["duration"]), "model": model, "asked": language, "music": music}
         write_json(folder / "heard.json", heard)
     if config.get("PUNCTUATE", "1") != "0" and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
         log.info("Lời nghe được thiếu dấu câu, AI đang thêm dấu để ngắt câu đúng chỗ")
@@ -179,14 +180,14 @@ def retranslate(ident: str, profile: dict, review: bool = False) -> list[str]:
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
          bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False, speakers: int = 0,
-         review: bool = False) -> dict:
+         review: bool = False, music: bool = False) -> dict:
     """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc."""
     source = Path(source)
     if not source.is_file():
         raise RuntimeError(f"Không thấy file {source}")
     ident = job_id(source)
     folder = job_dir(ident)
-    cues, language, info = load_cues(source, folder, source_language, speakers)
+    cues, language, info = load_cues(source, folder, source_language, speakers, music)
     lines = None
     if to:
         lines = _translate(folder, cues, to, style, note, review)

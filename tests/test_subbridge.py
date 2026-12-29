@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from subbridge import llm, media, pipeline, segment, speakers, subtitles, transcribe, translate, web
+from subbridge import llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -265,3 +265,26 @@ def test_web_retranslate(tmp_path, monkeypatch):
         assert httpx.post(f"{url}/retranslate/{ident}", json=body, headers=token).status_code == 400
     finally:
         server.shutdown()
+
+
+def test_separation_keeps_length_and_only_reruns_when_toggled(tmp_path, monkeypatch):
+    audio = tmp_path / "a.wav"
+    media._run(["-f", "lavfi", "-i", "sine=frequency=440", "-t", "65", audio])
+    monkeypatch.setattr(separate, "_engine", lambda: lambda samples: samples.mean(axis=0))
+    out = separate.vocals(audio, tmp_path / "out.wav")
+    before = transcribe.load_wav(media.extract_audio(audio, tmp_path / "plain.wav"))
+    after = transcribe.load_wav(out)
+    assert len(before) == len(after)
+    # ffmpeg giảm âm lượng khi nhân đôi kênh, nên so dạng sóng sau khi cân bằng.
+    assert abs(before / before.max() - after / after.max()).max() < 0.02  # mép đoạn liền mạch, không trôi thời gian
+    assert not (tmp_path / "music.wav").exists()
+    heard = []
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: heard.append(1) or {"language": "en", "words": words([" Hi."])})
+    for music, times in ((False, 1), (True, 2), (True, 2), (False, 3)):
+        pipeline.make(audio, music=music)
+        assert len(heard) == times
+
+
+def test_short_gaps_are_closed():
+    cues = segment.retime([{"start": 0, "end": 2, "text": "a"}, {"start": 2.4, "end": 4, "text": "b"}, {"start": 6, "end": 8, "text": "c"}])
+    assert [c["end"] for c in cues] == [2.35, 4, 8]

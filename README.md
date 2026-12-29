@@ -61,6 +61,7 @@ Kết quả nằm cạnh file gốc.
 | `--speakers` | Phân biệt người nói, để xưng hô đúng hơn (phim, phỏng vấn) |
 | `--num-speakers` | Số người nói, nếu bạn biết |
 | `--review` | AI soát lại bản dịch thêm một lượt |
+| `--music` | Tách giọng khỏi nhạc trước khi nghe. Chỉ dùng khi nhạc to làm mất chữ |
 | `--fix` | AI soát lỗi nghe nhầm ở phụ đề tiếng gốc |
 | `--burn`, `--look` | Gắn vào video, kiểu chữ `clean`, `bold`, `box`, `karaoke` |
 
@@ -73,6 +74,17 @@ python -m subbridge make phim.mp4 --to vi --speakers --review
 ```
 
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) chạy trên máy (tải thêm khoảng 47 MB, không cần tài khoản). Phụ đề được tách khi đổi người, AI lập hồ sơ từng người (vai trò, cách xưng hô) rồi mới dịch. Đổi ngưỡng gom giọng bằng `SPEAKER_THRESHOLD` nếu ra thừa hoặc thiếu người. Nhãn là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm.
+
+## Nhạc nền to
+
+`--music` tách giọng bằng model UVR (tải thêm 30 MB) rồi mới nghe, tốn thêm khoảng nửa thời lượng video trên CPU 8 luồng. Không bật mặc định vì không phải lúc nào cũng tốt hơn. Tỉ lệ sai so với bản nghe từ tiếng sạch, đo trên hai đoạn 25 giây, nhạc to ngang giọng:
+
+| | Không tách | Có tách |
+| --- | --- | --- |
+| Tiếng Trung | 25% | 1–2% |
+| Tiếng Anh | 3% | 10% |
+
+Hãy chạy bình thường trước, thấy mất chữ mới bật.
 
 ## Ngôn ngữ
 
@@ -88,6 +100,7 @@ Whisper nhận diện được gần 100 ngôn ngữ. Phần dịch phụ thuộ
 | Gắn phụ đề, song ngữ, sáng từng chữ | Đã chạy thật |
 | Sửa hồ sơ rồi dịch lại | Đã chạy thật với một đoạn thoại 4 câu |
 | Nhạc nền | Mới thử với nhạc tổng hợp không lời trộn vào hai đoạn giọng người 30 giây: không bịa câu ở đoạn chỉ có nhạc; nhạc to ngang giọng thì tiếng Trung bị mất chữ |
+| Tách giọng khỏi nhạc | Đã chạy thật trên hai đoạn 25 giây trộn với phần đệm của một bài hát |
 | Nhạc có lời, tiếng ồn thực tế, video dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
 | Linux, macOS, GPU | Chưa thử |
@@ -106,4 +119,4 @@ python -m pytest -q
 
 Dự án tham khảo: [REFERENCES.md](REFERENCES.md).
 
-Ý tưởng phần người nói và soát lại tham khảo từ [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans) và [VideoLingo](https://github.com/Huanshere/VideoLingo).
+Ý tưởng tách giọng trước khi nghe tham khảo từ [pyvideotrans](https://github.com/jianchang512/pyvideotrans) (không chép code). Ý tưởng phần người nói và soát lại tham khảo từ [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans) và [VideoLingo](https://github.com/Huanshere/VideoLingo).

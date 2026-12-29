@@ -27,6 +27,7 @@ def main() -> None:
     make.add_argument("--speakers", action="store_true", help="phân biệt người nói (phim, phỏng vấn)")
     make.add_argument("--num-speakers", type=int, default=0, help="số người nói, nếu bạn biết")
     make.add_argument("--review", action="store_true", help="AI soát lại bản dịch thêm một lượt")
+    make.add_argument("--music", action="store_true", help="tách giọng khỏi nhạc trước khi nghe; dùng khi nhạc to làm mất chữ")
     web = sub.add_parser("web", help="giao diện trên trình duyệt")
     web.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
@@ -42,7 +43,7 @@ def main() -> None:
         try:
             result = pipeline.make(source, args.to, args.source_language, args.style, args.note, args.bilingual,
                                    args.fix, args.look, args.burn,
-                                   args.num_speakers or (-1 if args.speakers else 0), args.review)
+                                   args.num_speakers or (-1 if args.speakers else 0), args.review, args.music)
         except (RuntimeError, OSError, ValueError) as error:
             print(f"{source.name}: {error}", file=sys.stderr)
             failed += 1

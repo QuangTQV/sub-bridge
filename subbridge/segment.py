@@ -6,6 +6,7 @@ LINE = 42          # độ rộng một dòng (chữ Hán, Kana, Hangul tính 2)
 MAX_SECONDS = 7.0
 MIN_SECONDS = 1.0
 PAUSE = 0.6        # nghỉ dài hơn thì sang phụ đề mới
+BLINK = 0.5        # khoảng trống ngắn hơn giữa hai phụ đề gây nháy, kéo liền lại
 SPEED = 17         # số đơn vị độ rộng đọc được mỗi giây
 ENDS = ".?!。？！…؟।"
 SOFT = ",;:，、；：،"
@@ -107,11 +108,14 @@ def unpunctuated(words: list) -> bool:
 
 
 def retime(cues: list[dict]) -> list[dict]:
-    """Kéo dài phụ đề ngắn cho kịp đọc, nhưng không đè lên câu sau."""
+    """Kéo dài phụ đề ngắn cho kịp đọc, nhưng không đè lên câu sau, và bỏ khoảng trống chớp nháy."""
     for i, cue in enumerate(cues):
         wanted = cue["start"] + max(MIN_SECONDS, width(cue["text"]) / SPEED)
         limit = cues[i + 1]["start"] - 0.05 if i + 1 < len(cues) else wanted
-        cue["end"] = round(max(cue["end"], min(wanted, limit)), 3)
+        end = max(cue["end"], min(wanted, limit))
+        if i + 1 < len(cues) and end < limit and cues[i + 1]["start"] - end < BLINK:
+            end = limit
+        cue["end"] = round(end, 3)
     return cues
 
 
