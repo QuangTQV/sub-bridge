@@ -3,7 +3,7 @@
 Tạo và dịch phụ đề cho video, âm thanh. Nghe bằng Whisper ngay trên máy bạn, dịch bằng AI có đọc ngữ cảnh cả video, xuất SRT, VTT hoặc gắn thẳng vào video.
 
 ```
-video / audio ──> nhận diện lời nói ──> ngắt dòng ──> AI đọc cả video (xưng hô, thuật ngữ)
+video / audio ──> nhận diện lời nói ──> ai đang nói (tùy chọn) ──> ngắt dòng ──> AI đọc cả video (xưng hô, thuật ngữ)
                                                               │
      SRT · VTT · video gắn phụ đề <── người duyệt, sửa <── dịch theo lô ──> rút gọn dòng đọc không kịp
 ```
@@ -56,10 +56,21 @@ Kết quả nằm cạnh file gốc.
 | `--style` | `natural`, `engaging`, `formal` hoặc mô tả bằng lời |
 | `--note` | Bối cảnh, xưng hô, tên riêng, thuật ngữ. Nên dùng khi có tên người |
 | `--bilingual` | Kèm dòng tiếng gốc |
+| `--speakers` | Phân biệt người nói, để xưng hô đúng hơn (phim, phỏng vấn) |
+| `--num-speakers` | Số người nói, nếu bạn biết |
+| `--review` | AI soát lại bản dịch thêm một lượt |
 | `--fix` | AI soát lỗi nghe nhầm ở phụ đề tiếng gốc |
 | `--burn`, `--look` | Gắn vào video, kiểu chữ `clean`, `bold`, `box`, `karaoke` |
 
 Chạy lại cùng một file sẽ dùng lại phần đã nhận diện và đã dịch, kể cả dòng bạn sửa tay.
+
+## Người nói
+
+```bash
+python -m subbridge make phim.mp4 --to vi --speakers --review
+```
+
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) chạy trên máy (tải thêm khoảng 47 MB, không cần tài khoản). Phụ đề được tách khi đổi người, AI lập hồ sơ từng người (vai trò, cách xưng hô) rồi mới dịch. Nhãn là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm.
 
 ## Ngôn ngữ
 
@@ -70,14 +81,14 @@ Whisper nhận diện được gần 100 ngôn ngữ. Phần dịch phụ thuộ
 | Phần | Tình trạng |
 | --- | --- |
 | Tiếng Anh, tiếng Nhật → tiếng Việt; tiếng Nhật → tiếng Anh, bằng Claude Code | Đã chạy thật, với video giọng đọc tổng hợp, một người nói, không nhạc nền |
+| Phân biệt người nói | Đã chạy thật trên hội thoại 3 giọng tổng hợp; đúng người trừ một từ. Chưa thử giọng người thật |
 | Gắn phụ đề, song ngữ, sáng từng chữ | Đã chạy thật |
-| Video nhiều người nói, ồn, có nhạc, hoặc dài hàng giờ | Chưa thử |
+| Video ồn, có nhạc, hoặc dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
 | Linux, macOS, GPU | Chưa thử |
 
 ## Giới hạn
 
-- Chưa phân biệt người nói.
 - Một người dùng, chạy trên máy cá nhân; không mở cổng web ra mạng.
 - Lời thoại được gửi tới nguồn AI bạn chọn khi dịch. Phần nhận diện chạy hoàn toàn trên máy.
 - `codex` chạy ở chế độ chỉ đọc nhưng vẫn đọc được file trên máy; với video không rõ nguồn gốc hãy dùng nguồn khác.
@@ -89,3 +100,5 @@ python -m pytest -q
 ```
 
 Dự án tham khảo: [REFERENCES.md](REFERENCES.md).
+
+Ý tưởng phần người nói và soát lại tham khảo từ [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans) và [VideoLingo](https://github.com/Huanshere/VideoLingo).

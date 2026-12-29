@@ -35,6 +35,9 @@ HOME = """<h1>SubBridge</h1>
 <p><label>Văn phong <select name="style"><option value="natural">Tự nhiên</option><option value="engaging">Cuốn hút</option><option value="formal">Trang trọng</option></select></label>
 <label>Kiểu chữ <select name="look"><option value="clean">Gọn</option><option value="bold">Đậm vàng</option><option value="box">Nền hộp</option><option value="karaoke">Sáng từng chữ (tiếng gốc)</option></select></label></p>
 <p><textarea name="note" rows="2" style="width:100%" placeholder="Bối cảnh, xưng hô, tên riêng, thuật ngữ (không bắt buộc)"></textarea></p>
+<p><label><input type="checkbox" name="speakers"> Phân biệt người nói</label>
+<label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
+<label><input type="checkbox" name="review"> AI soát lại bản dịch</label></p>
 <p><label><input type="checkbox" name="bilingual"> Song ngữ</label>
 <label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
 <label><input type="checkbox" name="burn"> Gắn vào video</label></p>
@@ -64,7 +67,8 @@ if (form) form.onsubmit = e => {
   const f = form.file.files[0];
   const q = new URLSearchParams({name: f.name, to: form.to.value, source: form.source.value, style: form.style.value,
     look: form.look.value, note: form.note.value});
-  for (const k of ["bilingual", "fix", "burn"]) if (form[k].checked) q.set(k, "1");
+  if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
+  for (const k of ["bilingual", "fix", "burn", "review"]) if (form[k].checked) q.set(k, "1");
   const x = new XMLHttpRequest();
   x.open("POST", "/create?" + q);
   x.setRequestHeader("X-Token", token);
@@ -153,7 +157,7 @@ def job_page(ident: str) -> bytes:
     links = " · ".join(f'<a href="/file/{ident}/{quote(f)}" download>{escape(f)}</a>' for f in data["files"])
     hard = set(translate.too_long(cues, lines)) if lines else set()
     rows = "".join(
-        f'<tr class="{"long" if i in hard else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a></td>'
+        f'<tr class="{"long" if i in hard else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(c.get("speaker", ""))}</td>'
         + (f"<td>{escape(c['text'])}</td>" if lines else "")
         + f'<td><textarea rows="2" data-i="{i}">{escape(lines[i] if lines else c["text"])}</textarea></td></tr>'
         for i, c in enumerate(cues))
@@ -292,11 +296,16 @@ class Handler(BaseHTTPRequestHandler):
             STATE.update(running=False, error=str(error))
             return self._reply(400, str(error))
 
+        try:
+            speakers = max(-1, min(20, int(options.get("speakers", 0))))
+        except ValueError:
+            speakers = -1
+
         def work():
             return pipeline.make(source, options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
                                  options.get("style", "natural"), options.get("note", "")[:4000],
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
-                                 bool(options.get("burn")))["id"]
+                                 bool(options.get("burn")), speakers, bool(options.get("review")))["id"]
 
         start(work)
         self._reply(202, "Đã nhận")

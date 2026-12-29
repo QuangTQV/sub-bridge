@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import config, media, segment, subtitles, transcribe, translate
+from . import config, media, segment, speakers as voices, subtitles, transcribe, translate
 
 log = logging.getLogger("subbridge.pipeline")
 SUBTITLE_FILES = (".srt", ".vtt")
@@ -45,43 +45,61 @@ def tag(language: str) -> str:
     return re.sub(r"[^\w-]+", "-", language.strip().lower()).strip("-")[:30] or "sub"
 
 
-def load_cues(source: Path, folder: Path, language: str = "") -> tuple[list[dict], str, dict]:
-    """(phụ đề gốc, mã ngôn ngữ, thông tin file). File .srt/.vtt thì đọc thẳng."""
+def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0) -> tuple[list[dict], str, dict]:
+    """(phụ đề gốc, mã ngôn ngữ, thông tin file). File .srt/.vtt thì đọc thẳng.
+    speakers: 0 = không phân biệt, -1 = tự đoán số người, N = đúng N người."""
     saved = read_json(folder / "cues.json")
     if source.suffix.lower() in SUBTITLE_FILES:
-        info = {"duration": 0, "width": 0, "height": 0, "audio": False}
+        if speakers:
+            raise RuntimeError("File phụ đề không có tiếng nên không phân biệt được người nói")
         if saved is None:
             saved = {"language": language or "auto", "asked": language, "cues": subtitles.read(source)}
-    else:
-        info = media.probe(source)
-        model = config.get("WHISPER_MODEL", "large-v3-turbo")
-        if saved is None or saved.get("model") != model or saved.get("asked") != language:
-            if not info["audio"]:
-                raise RuntimeError("File không có tiếng nên không tạo được phụ đề")
-            log.info("Đang tách âm thanh")
-            audio = media.extract_audio(source, folder / "audio.wav")
-            heard = transcribe.transcribe(audio, language, info["duration"])
-            audio.unlink(missing_ok=True)
-            cues = segment.segment(heard["words"])
-            if not cues:
-                raise RuntimeError("Không nghe thấy lời nói nào trong file")
-            saved = {"language": heard["language"], "asked": language, "model": model, "cues": cues}
-            for old in folder.glob("lines-*.json"):  # phụ đề gốc đổi thì bản dịch cũ không còn khớp
-                old.unlink()
-            (folder / "context.json").unlink(missing_ok=True)
+            write_json(folder / "cues.json", saved)
+        return saved["cues"], saved["language"], {"duration": 0, "width": 0, "height": 0, "audio": False}
+
+    info = media.probe(source)
+    model = config.get("WHISPER_MODEL", "large-v3-turbo")
+    wanted = {"model": model, "asked": language, "speakers": speakers}
+    if saved and all(saved.get(k, 0) == v for k, v in wanted.items()):
+        return saved["cues"], saved["language"], info
+    if not info["audio"]:
+        raise RuntimeError("File không có tiếng nên không tạo được phụ đề")
+    heard = read_json(folder / "heard.json")
+    if heard and (heard.get("model"), heard.get("asked")) != (model, language):
+        heard = None
+    audio = folder / "audio.wav"
+    if heard is None or speakers:
+        log.info("Đang tách âm thanh")
+        media.extract_audio(source, audio)
+    if heard is None:
+        heard = {**transcribe.transcribe(audio, language, info["duration"]), "model": model, "asked": language}
+        write_json(folder / "heard.json", heard)
+    words = heard["words"]
+    if speakers and words:
+        log.info("Đang phân biệt người nói")
+        words = voices.assign(words, voices.turns(transcribe.load_wav(audio), speakers))
+    audio.unlink(missing_ok=True)
+    cues = segment.segment(words)
+    if not cues:
+        raise RuntimeError("Không nghe thấy lời nói nào trong file")
+    saved = {"language": heard["language"], **wanted, "cues": cues}
+    # Phụ đề gốc đổi thì bản dịch và bản sửa cũ không còn khớp.
+    for old in [*folder.glob("lines-*.json"), folder / "fixed.json", folder / "context.json"]:
+        old.unlink(missing_ok=True)
     write_json(folder / "cues.json", saved)
-    return saved["cues"], saved["language"], info
+    return cues, saved["language"], info
 
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
-         bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False) -> dict:
+         bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False, speakers: int = 0,
+         review: bool = False) -> dict:
     """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc."""
     source = Path(source)
     if not source.is_file():
         raise RuntimeError(f"Không thấy file {source}")
     ident = job_id(source)
     folder = job_dir(ident)
-    cues, language, info = load_cues(source, folder, source_language)
+    cues, language, info = load_cues(source, folder, source_language, speakers)
     lines = None
     if to:
         saved_path = folder / f"lines-{tag(to)}.json"
@@ -89,7 +107,8 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
         if saved.get("style") != style or saved.get("note") != note:
             saved = {}
         lines = saved.get("lines", [])
-        if len(lines) < len(cues) or not saved.get("complete"):
+        reviewed = saved.get("reviewed", False)
+        if len(lines) < len(cues) or not saved.get("complete") or (review and not reviewed):
             context_path = folder / "context.json"
             context = read_json(context_path, {})
             if context.get("for") != [to, note]:
@@ -98,9 +117,14 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
                 write_json(context_path, context)
 
             def keep(done, complete=False):
-                write_json(saved_path, {"language": to, "style": style, "note": note, "lines": done, "complete": complete})
+                write_json(saved_path, {"language": to, "style": style, "note": note, "lines": done,
+                                        "complete": complete, "reviewed": reviewed})
 
             lines = translate.translate(cues, to, style, note, context["data"], lines[:len(cues)], keep)
+            if review and not reviewed:
+                log.info("AI đang soát lại bản dịch")
+                lines = translate.review(cues, lines, to, context["data"], note)
+                reviewed = True
             lines = translate.shorten(cues, lines, to)
             keep(lines, complete=True)
     elif fix:

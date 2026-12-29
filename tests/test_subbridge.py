@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from subbridge import llm, media, pipeline, segment, subtitles, transcribe, translate, web
+from subbridge import llm, media, pipeline, segment, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -136,3 +136,39 @@ def test_web_upload_edit_and_guards(monkeypatch):
             assert httpx.get(url + bad).status_code == 404
     finally:
         server.shutdown()
+
+
+def test_speakers_are_assigned_and_split_cues():
+    said = words([" a", " bee.", " c", " d", " e."])
+    labelled = speakers.assign(said, [(0.0, 0.55, 7), (0.6, 0.85, 3), (0.9, 9.0, 7)])
+    assert [w[3] for w in labelled] == ["S1"] * 5  # một từ lẻ giữa câu không đổi người
+    labelled = speakers.assign(said, [(0.0, 0.55, 7), (0.9, 9.0, 3)])  # mép đoạn lệch một từ
+    assert [w[3] for w in labelled] == ["S1", "S1", "S2", "S2", "S2"]
+    cues = segment.segment(labelled)
+    assert [(c["speaker"], c["text"]) for c in cues] == [("S1", "a bee."), ("S2", "c d e.")]
+    assert speakers.assign(said, [])[0][3] is None
+
+
+def test_turning_on_speakers_reuses_transcript_and_sends_labels(tmp_path, monkeypatch):
+    audio = tmp_path / "a.wav"
+    media._run(["-f", "lavfi", "-i", "sine", "-t", "2", audio])
+    heard, asked = [], []
+    monkeypatch.setattr(transcribe, "transcribe",
+                        lambda *a: heard.append(1) or {"language": "en", "words": words([" Hi.", " Bye."])})
+    monkeypatch.setattr(speakers, "turns", lambda data, count: [(0, 0.28, 0), (0.28, 2, 1)])
+
+    def ai(system, user):
+        asked.append(user)
+        if "duyệt phụ đề" in system:
+            return '{"1": "đã soát"}'
+        return fake_ai(system, user)
+
+    monkeypatch.setattr(llm, "complete", ai)
+    pipeline.make(audio, "vi")
+    result = pipeline.make(audio, "vi", speakers=-1, review=True)
+    assert len(heard) == 1  # không nghe lại
+    assert any('"who": "S2"' in a for a in asked)
+    assert "đã soát" in Path(result["files"][0]).read_text(encoding="utf-8")
+    before = len(asked)
+    pipeline.make(audio, "vi", speakers=-1, review=True)
+    assert len(asked) == before

@@ -57,11 +57,14 @@ def segment(words: list) -> list[dict]:
         part, buffer = buffer[:count], buffer[count:]
         text = _join(part)
         if text:
-            cues.append({"start": part[0][1], "end": part[-1][2], "text": text,
-                         "words": [[w[0], w[1], w[2]] for w in part]})
+            cue = {"start": part[0][1], "end": part[-1][2], "text": text, "words": [list(w[:3]) for w in part]}
+            if len(part[0]) > 3 and part[0][3]:
+                cue["speaker"] = part[0][3]
+            cues.append(cue)
 
     for word in words:
-        if buffer and word[1] - buffer[-1][2] > PAUSE:
+        other_voice = buffer and len(word) > 3 and word[3] and buffer[-1][3] and word[3] != buffer[-1][3]
+        if buffer and (word[1] - buffer[-1][2] > PAUSE or other_voice):
             flush(len(buffer))
         buffer.append(word)
         while len(buffer) > 1 and (width(_join(buffer)) > LINE * 2 or buffer[-1][2] - buffer[0][1] > MAX_SECONDS):
