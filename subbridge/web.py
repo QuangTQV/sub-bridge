@@ -23,7 +23,7 @@ STYLE = """<style>body{font:15px system-ui;max-width:960px;margin:auto;padding:1
 input,select,textarea{font:inherit;padding:6px;box-sizing:border-box}button{font:inherit;padding:8px 18px;cursor:pointer}
 table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #ddd;padding:6px;vertical-align:top}
 td textarea{width:100%}video{width:100%;max-height:60vh;background:#000}.long textarea{border:2px solid #d9822b}
-label{margin-right:14px;white-space:nowrap}#state{min-height:1.4em;color:#555}</style>"""
+label{margin-right:14px;white-space:nowrap}details{margin:12px 0}td input,td textarea,details>textarea{width:100%}#state{min-height:1.4em;color:#555}</style>"""
 
 HOME = """<h1>SubBridge</h1>
 <form id="new">
@@ -80,7 +80,7 @@ if (form) form.onsubmit = e => {
 const save = document.getElementById("save");
 if (save) {
   const changed = new Set();
-  document.querySelectorAll("textarea[data-i]").forEach(t => t.oninput = () => changed.add(t));
+  document.querySelectorAll("textarea[data-i]").forEach(t => t.oninput = () => { changed.add(t); t.classList.add("dirty"); });
   save.onclick = async () => {
     const edits = {};
     changed.forEach(t => edits[t.dataset.i] = t.value);
@@ -88,6 +88,24 @@ if (save) {
   };
   const video = document.querySelector("video");
   document.querySelectorAll("[data-at]").forEach(a => a.onclick = e => { e.preventDefault(); if (video) { video.currentTime = a.dataset.at; video.play(); } });
+}
+const again = document.getElementById("again");
+if (again) {
+  const box = document.getElementById("profile");
+  box.querySelectorAll("button.add").forEach(b => b.onclick = () => {
+    const body = box.querySelector(`tbody[data-list="${b.dataset.list}"]`);
+    const row = body.querySelector("template").content.firstElementChild.cloneNode(true);
+    body.appendChild(row);
+  });
+  again.onclick = async () => {
+    if (document.querySelector("textarea[data-i].dirty")) { state.textContent = "Hãy bấm Lưu chỉnh sửa trước khi dịch lại."; return; }
+    const profile = {};
+    box.querySelectorAll("[data-key]").forEach(t => profile[t.dataset.key] = t.value);
+    box.querySelectorAll("tbody[data-list]").forEach(body => profile[body.dataset.list] =
+      [...body.querySelectorAll("tr")].map(tr => Object.fromEntries([...tr.querySelectorAll("[data-f]")].map(i => [i.dataset.f, i.value]))));
+    const body = JSON.stringify({profile, review: document.getElementById("again-review").checked});
+    if (await send("/retranslate/" + again.dataset.job, body)) { seen = true; poll(); }
+  };
 }
 const burn = document.getElementById("burn");
 if (burn) burn.onclick = async () => { if (await send("/burn/" + burn.dataset.job)) { seen = true; poll(); } };
@@ -146,6 +164,30 @@ def home() -> bytes:
     return page(HOME + (f"<h2>Đã làm</h2><ul>{items}</ul>" if items else ""))
 
 
+HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai trò, quan hệ", "Xưng và gọi")),
+         "glossary": ("Thuật ngữ, tên riêng", ("Gốc", "Viết trong bản dịch"))}
+
+
+def profile_form(ident: str, profile: dict) -> str:
+    """Bảng sửa tên, xưng hô, thuật ngữ rồi dịch lại."""
+    parts = []
+    for key, label in (("summary", "Nội dung, bối cảnh"), ("tone", "Giọng điệu")):
+        parts.append(f'<p>{label}</p><textarea rows="2" data-key="{key}">{escape(profile[key])}</textarea>')
+    for key, fields in pipeline.PROFILE_FIELDS.items():
+        title, heads = HEADS[key]
+
+        def row(values, fields=fields):
+            return "<tr>" + "".join(f'<td><input data-f="{f}" value="{escape(values.get(f, ""))}"></td>' for f in fields) + "</tr>"
+
+        parts.append(f'<p>{title}</p><table><thead><tr>{"".join(f"<td>{h}</td>" for h in heads)}</tr></thead>'
+                     f'<tbody data-list="{key}"><template>{row({})}</template>{"".join(map(row, profile[key]))}</tbody></table>'
+                     f'<button type="button" class="add" data-list="{key}">+ Thêm dòng</button>')
+    return (f'<details id="profile"><summary>Tên, xưng hô và thuật ngữ (sửa rồi dịch lại)</summary>{"".join(parts)}'
+            f'<p><label><input type="checkbox" id="again-review"> AI soát lại</label>'
+            f'<button class="job" id="again" data-job="{ident}">Dịch lại theo hồ sơ này</button></p>'
+            "<p>Các dòng bạn đã sửa tay và lưu được giữ nguyên.</p></details>")
+
+
 def job_page(ident: str) -> bytes:
     data, cues, lines = pipeline.project(ident)
     source = Path(data["source"])
@@ -156,15 +198,20 @@ def job_page(ident: str) -> bytes:
                   f'src="/file/{ident}/{quote(track)}"></video>')
     links = " · ".join(f'<a href="/file/{ident}/{quote(f)}" download>{escape(f)}</a>' for f in data["files"])
     hard = set(translate.too_long(cues, lines)) if lines else set()
+    profile, names = "", {}
+    if data["to"]:
+        context = pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))
+        profile = profile_form(ident, context)
+        names = {p["label"]: p["name"] for p in context["people"] if p["label"] and p["name"]}
     rows = "".join(
-        f'<tr class="{"long" if i in hard else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(c.get("speaker", ""))}</td>'
+        f'<tr class="{"long" if i in hard else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(names.get(c.get("speaker"), c.get("speaker", "")))}</td>'
         + (f"<td>{escape(c['text'])}</td>" if lines else "")
         + f'<td><textarea rows="2" data-i="{i}">{escape(lines[i] if lines else c["text"])}</textarea></td></tr>'
         for i, c in enumerate(cues))
     burn = f' <button class="job" id="burn" data-job="{ident}">Gắn vào video</button>' if data["info"]["width"] else ""
     note = f"<p>{len(hard)} dòng viền cam có thể khó đọc kịp.</p>" if hard else ""
     return page(f'<p><a href="/">← Trang chính</a></p><h2>{escape(data["name"])}</h2>{player}<p>Tải về: {links}</p>'
-                f'<p><button id="save" data-job="{ident}">Lưu chỉnh sửa</button>{burn}</p>{note}<table>{rows}</table>')
+                f'<p><button class="job" id="save" data-job="{ident}">Lưu chỉnh sửa</button>{burn}</p>{profile}{note}<table>{rows}</table>')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -254,8 +301,20 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if len(parts) == 2 and parts[0] == "save" and length < 5_000_000:
                 edits = json.loads(self.rfile.read(length) or b"{}")
+                if STATE["running"]:
+                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
                 pipeline.edit(parts[1], {int(k): str(v) for k, v in edits.items()})
                 return self._reply(200, "Đã lưu")
+            if len(parts) == 2 and parts[0] == "retranslate" and length < 1_000_000:
+                asked = json.loads(self.rfile.read(length) or b"{}")
+                profile, review = asked.get("profile"), bool(asked.get("review"))
+                data = pipeline.project(parts[1])[0]
+                if not data["to"] or not isinstance(profile, dict):
+                    return self._reply(400, "Job này không có bản dịch để làm lại")
+                if not claim(data["name"]):
+                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
+                start(lambda: (pipeline.retranslate(parts[1], profile, review), parts[1])[1])
+                return self._reply(202, "Đang dịch lại")
             if len(parts) == 2 and parts[0] == "burn":
                 self._drain(length)
                 name = pipeline.project(parts[1])[0]["name"]

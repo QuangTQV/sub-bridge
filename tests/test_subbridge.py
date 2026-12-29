@@ -192,3 +192,76 @@ def test_punctuation_is_copied_without_changing_words(monkeypatch):
     monkeypatch.setattr(llm, "complete", lambda s, u: None)
     assert translate.punctuate(said) == said
     assert segment.unpunctuated(words([" word"] * 40)) and not segment.unpunctuated(words([" word."] * 40))
+
+
+def test_edited_profile_retranslates_and_keeps_hand_edits(tmp_path, monkeypatch):
+    srt = tmp_path / "a.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n\n2\n00:00:04,000 --> 00:00:06,000\nBye\n", encoding="utf-8")
+    seen = []
+
+    def ai(system, user):
+        if "biên tập viên" in system:
+            seen.append("analyze")
+            return '{"summary": "thử", "people": [{"name": "Ông", "label": "S1"}], "glossary": "sai khuôn"}'
+        batch = json.loads(user)["translate"]
+        mark = "cháu" if "xưng cháu" in system else "T"
+        return json.dumps({k: f"{mark}:{v['text']}" for k, v in batch.items()})
+
+    monkeypatch.setattr(llm, "complete", ai)
+    result = pipeline.make(srt, "vi")
+    ident, out = result["id"], Path(result["files"][0])
+    pipeline.edit(ident, {0: "Sửa tay"})
+    profile = {"summary": "thử", "people": [{"name": '"><b>', "address": "xưng cháu"}, {"name": ""}]}
+    pipeline.retranslate(ident, profile)
+    text = out.read_text(encoding="utf-8")
+    assert "Sửa tay" in text and "cháu:Bye" in text
+    page = web.job_page(ident).decode()
+    assert "&quot;&gt;&lt;b&gt;" in page and '"><b>' not in page
+    # Chạy lại với ghi chú khác: hồ sơ đã sửa và dòng sửa tay vẫn còn.
+    pipeline.make(srt, "vi", note="mới")
+    text = out.read_text(encoding="utf-8")
+    assert seen == ["analyze"] and "Sửa tay" in text and "cháu:Bye" in text
+
+    # Dịch lại bị lỗi giữa chừng thì trang job vẫn mở được.
+    monkeypatch.setattr(llm, "complete", lambda s, u: None)
+    with pytest.raises(RuntimeError):
+        pipeline.retranslate(ident, {"summary": "khác"})
+    assert pipeline.project(ident)[2] == ["Sửa tay", "Bye"]
+    assert "Sửa tay" in web.job_page(ident).decode()
+
+
+def test_stranded_sentence_start_moves_to_its_sentence():
+    said = [[" Done.", 0, 1], [" We", 1.0, 1.9], [" play", 6.0, 6.3], [" it.", 6.3, 6.6]]
+    cues = segment.segment(segment.rejoin(said))
+    assert [c["text"] for c in cues] == ["Done.", "We play it."] and cues[1]["start"] > 5
+    for kept in ([[" Done.", 0, 1], [" Yes.", 1, 1.4], [" Next", 6, 6.3]],  # câu ngắn trọn vẹn
+                 [[" Done.", 0, 1], [" We", 1, 1.9], [" play", 2.2, 2.5]],  # nghỉ ngắn
+                 [[" and", 0, 1], [" we", 1, 1.9], [" play", 6, 6.3]]):     # không ở đầu câu
+        assert segment.rejoin(kept) == kept
+
+
+def test_web_retranslate(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    srt = tmp_path / "a.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:03,000\nHello\n", encoding="utf-8")
+    ident = pipeline.make(srt, "vi")["id"]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, token = f"http://127.0.0.1:{server.server_port}", {"X-Token": web.TOKEN}
+    try:
+        assert 'id="again"' in httpx.get(f"{url}/job/{ident}").text
+        assert httpx.post(f"{url}/retranslate/{ident}", json={"profile": {}}).status_code == 403
+        assert httpx.post(f"{url}/retranslate/{ident}", json={"profile": "x"}, headers=token).status_code == 400
+        body = {"profile": {"summary": "bối cảnh mới"}}
+        assert httpx.post(f"{url}/retranslate/{ident}", json=body, headers=token).status_code == 202
+        for _ in range(200):
+            state = httpx.get(f"{url}/status").json()
+            if not state["running"]:
+                break
+            time.sleep(0.05)
+        assert state["done"] == ident and state["error"] == ""
+        assert "bối cảnh mới" in httpx.get(f"{url}/job/{ident}").text
+        assert pipeline.make(srt)["id"] == ident  # chỉ còn tiếng gốc
+        assert httpx.post(f"{url}/retranslate/{ident}", json=body, headers=token).status_code == 400
+    finally:
+        server.shutdown()

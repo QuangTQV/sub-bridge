@@ -36,6 +36,8 @@ python -m subbridge web
 
 Mở http://127.0.0.1:8766, chọn file, chọn ngôn ngữ. Xong thì xem thử ngay trên trang, sửa từng dòng, tải phụ đề hoặc gắn vào video.
 
+Mục **Tên, xưng hô và thuật ngữ** cho xem hồ sơ mà AI đã lập. Sửa hồ sơ rồi bấm *Dịch lại theo hồ sơ này*: máy không phải nghe lại, và các dòng bạn đã sửa tay được giữ nguyên.
+
 ## Dùng bằng dòng lệnh
 
 ```bash
@@ -84,7 +86,9 @@ Whisper nhận diện được gần 100 ngôn ngữ. Phần dịch phụ thuộ
 | Phân biệt người nói | Đã chạy thật trên giọng tổng hợp và vài đoạn giọng người ngắn (tiếng Anh 2 người, tiếng Trung 4 người) |
 | Khôi phục dấu câu | Đã chạy thật với tiếng Anh và tiếng Trung |
 | Gắn phụ đề, song ngữ, sáng từng chữ | Đã chạy thật |
-| Video ồn, có nhạc, hoặc dài hàng giờ | Chưa thử |
+| Sửa hồ sơ rồi dịch lại | Đã chạy thật với một đoạn thoại 4 câu |
+| Nhạc nền | Mới thử với nhạc tổng hợp không lời trộn vào hai đoạn giọng người 30 giây: không bịa câu ở đoạn chỉ có nhạc; nhạc to ngang giọng thì tiếng Trung bị mất chữ |
+| Nhạc có lời, tiếng ồn thực tế, video dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
 | Linux, macOS, GPU | Chưa thử |
 

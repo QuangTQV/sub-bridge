@@ -80,7 +80,7 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0)
         if marked != heard["words"]:
             heard.update(words=marked, punctuated=True)
             write_json(folder / "heard.json", heard)
-    words = heard["words"]
+    words = segment.rejoin(heard["words"])
     if speakers and words:
         log.info("Đang phân biệt người nói")
         words = voices.assign(words, voices.turns(transcribe.load_wav(audio), speakers))
@@ -90,10 +90,91 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0)
         raise RuntimeError("Không nghe thấy lời nói nào trong file")
     saved = {"language": heard["language"], **wanted, "cues": cues}
     # Phụ đề gốc đổi thì bản dịch và bản sửa cũ không còn khớp.
-    for old in [*folder.glob("lines-*.json"), folder / "fixed.json", folder / "context.json"]:
+    for old in [*folder.glob("lines-*.json"), *folder.glob("context*.json"), folder / "fixed.json"]:
         old.unlink(missing_ok=True)
     write_json(folder / "cues.json", saved)
     return cues, saved["language"], info
+
+
+PROFILE_FIELDS = {"people": ("name", "label", "role", "address"), "glossary": ("source", "target")}
+
+
+def clean_profile(data) -> dict:
+    """Hồ sơ video do AI lập hoặc người dùng sửa: giữ đúng khuôn, bỏ dòng trống."""
+    data = data if isinstance(data, dict) else {}
+    out = {key: str(data.get(key) or "").strip()[:4000] for key in ("summary", "tone")}
+    for key, fields in PROFILE_FIELDS.items():
+        rows = data.get(key) if isinstance(data.get(key), list) else []
+        rows = [{f: str(r.get(f) or "").strip()[:500] for f in fields} for r in rows[:200] if isinstance(r, dict)]
+        out[key] = [r for r in rows if any(r.values())]
+    return out
+
+
+def load_context(folder: Path, to: str) -> dict:
+    saved = read_json(folder / f"context-{tag(to)}.json")
+    if saved is None:  # job làm từ bản cũ
+        saved = read_json(folder / "context.json", {})
+        if saved.get("for", [None])[0] != to:
+            saved = {}
+    return saved
+
+
+def _overlay(cues: list[dict], lines: list[str], kept: dict) -> list[str]:
+    """Đủ một dòng cho mỗi phụ đề (chưa dịch tới thì để câu gốc), dòng sửa tay luôn thắng."""
+    out = lines[:len(cues)] + [c["text"] for c in cues[len(lines):]]
+    for key, text in kept.items():
+        if int(key) < len(out):
+            out[int(key)] = text
+    return out
+
+
+def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, review: bool) -> list[str]:
+    saved_path = folder / f"lines-{tag(to)}.json"
+    saved = read_json(saved_path, {})
+    kept = saved.get("kept", {})
+    if saved.get("style") != style or saved.get("note") != note:
+        saved = {}
+    lines = saved.get("lines", [])[:len(cues)]
+    reviewed = saved.get("reviewed", False)
+
+    def keep(done, complete=False):
+        write_json(saved_path, {"language": to, "style": style, "note": note, "lines": done, "complete": complete,
+                                "reviewed": reviewed, "kept": kept})
+
+    if len(lines) < len(cues) or not saved.get("complete") or (review and not reviewed):
+        context = load_context(folder, to)
+        # Hồ sơ người dùng đã sửa thì không để AI lập lại đè lên.
+        if not context or (not context.get("edited") and context.get("for") != [to, note]):
+            log.info("AI đang đọc cả video để nắm ngữ cảnh")
+            context = {"for": [to, note], "data": translate.analyze(cues, to, note)}
+        write_json(folder / f"context-{tag(to)}.json", context)
+        lines = translate.translate(cues, to, style, note, context["data"], lines, keep)
+        if review and not reviewed:
+            log.info("AI đang soát lại bản dịch")
+            lines = translate.review(cues, lines, to, context["data"], note)
+            reviewed = True
+        lines = translate.shorten(cues, lines, to)
+        lines = _overlay(cues, lines, kept)
+        keep(lines, complete=True)
+    return _overlay(cues, lines, kept)
+
+
+def retranslate(ident: str, profile: dict, review: bool = False) -> list[str]:
+    """Dịch lại theo hồ sơ người dùng sửa. Không nghe lại; các dòng sửa tay được giữ nguyên."""
+    data, cues, _ = project(ident)
+    to = data["to"]
+    if not to:
+        raise RuntimeError("Job này không có bản dịch")
+    folder = job_dir(ident)
+    saved_path = folder / f"lines-{tag(to)}.json"
+    saved = read_json(saved_path)
+    profile = clean_profile(profile)
+    context = load_context(folder, to)
+    if not context.get("edited") or context.get("data") != profile:  # hồ sơ không đổi thì làm tiếp chỗ dở
+        write_json(folder / f"context-{tag(to)}.json", {"for": [to, saved["note"]], "data": profile, "edited": True})
+        write_json(saved_path, {**saved, "lines": [], "complete": False, "reviewed": False})
+    _translate(folder, cues, to, saved["style"], saved["note"], review or saved.get("reviewed", False))
+    return export(ident)
 
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
@@ -108,31 +189,7 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
     cues, language, info = load_cues(source, folder, source_language, speakers)
     lines = None
     if to:
-        saved_path = folder / f"lines-{tag(to)}.json"
-        saved = read_json(saved_path, {})
-        if saved.get("style") != style or saved.get("note") != note:
-            saved = {}
-        lines = saved.get("lines", [])
-        reviewed = saved.get("reviewed", False)
-        if len(lines) < len(cues) or not saved.get("complete") or (review and not reviewed):
-            context_path = folder / "context.json"
-            context = read_json(context_path, {})
-            if context.get("for") != [to, note]:
-                log.info("AI đang đọc cả video để nắm ngữ cảnh")
-                context = {"for": [to, note], "data": translate.analyze(cues, to, note)}
-                write_json(context_path, context)
-
-            def keep(done, complete=False):
-                write_json(saved_path, {"language": to, "style": style, "note": note, "lines": done,
-                                        "complete": complete, "reviewed": reviewed})
-
-            lines = translate.translate(cues, to, style, note, context["data"], lines[:len(cues)], keep)
-            if review and not reviewed:
-                log.info("AI đang soát lại bản dịch")
-                lines = translate.review(cues, lines, to, context["data"], note)
-                reviewed = True
-            lines = translate.shorten(cues, lines, to)
-            keep(lines, complete=True)
+        lines = _translate(folder, cues, to, style, note, review)
     elif fix:
         fixed_path = folder / "fixed.json"
         fixed = read_json(fixed_path)
@@ -160,8 +217,10 @@ def project(ident: str) -> tuple[dict, list[dict], list[str] | None]:
     if data is None:
         raise RuntimeError("Không thấy job này")
     cues = read_json(folder / "cues.json")["cues"]
-    lines = read_json(folder / f"lines-{tag(data['to'])}.json")["lines"] if data["to"] else None
-    return data, cues, lines
+    if not data["to"]:
+        return data, cues, None
+    saved = read_json(folder / f"lines-{tag(data['to'])}.json")
+    return data, cues, _overlay(cues, saved["lines"], saved.get("kept", {}))
 
 
 def export(ident: str) -> list[str]:
@@ -199,18 +258,19 @@ def edit(ident: str, edits: dict[int, str]) -> None:
     """Lưu các dòng người dùng sửa tay rồi xuất lại."""
     data, cues, lines = project(ident)
     folder = job_dir(ident)
-    for i, text in edits.items():
-        text = " ".join(text.split())
-        if 0 <= i < len(cues) and text:
-            if lines is None:
-                cues[i]["text"] = text
-            else:
-                lines[i] = text
+    edits = {i: " ".join(t.split()) for i, t in edits.items() if 0 <= i < len(cues) and t.split()}
     if lines is None:
+        for i, text in edits.items():
+            cues[i]["text"] = text
         write_json(folder / "cues.json", {**read_json(folder / "cues.json"), "cues": cues})
     else:
         path = folder / f"lines-{tag(data['to'])}.json"
-        write_json(path, {**read_json(path), "lines": lines})
+        saved = read_json(path)
+        for i, text in edits.items():
+            saved.setdefault("kept", {})[str(i)] = text
+            if i < len(saved["lines"]):
+                saved["lines"][i] = text
+        write_json(path, saved)
     export(ident)
 
 

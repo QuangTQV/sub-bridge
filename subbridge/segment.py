@@ -49,6 +49,24 @@ def _split_point(words: list) -> int:
     return best
 
 
+def rejoin(words: list) -> list:
+    """Máy nghe hay dán một, hai từ đầu câu vào sát đuôi câu trước dù câu đó vài giây sau mới nói.
+    Dời chúng về ngay trước phần còn lại của câu, nếu không sẽ có phụ đề cụt hiện quá sớm."""
+    out = [list(w) for w in words]
+    for i in range(1, len(out)):
+        if not sentence_end(out[i - 1][0]) or out[i][1] - out[i - 1][2] > 0.1:
+            continue
+        for last in range(i, min(i + 2, len(out) - 1)):
+            if out[last][0].strip()[-1:] in tuple(ENDS + SOFT):
+                break
+            if out[last + 1][1] - out[last][2] > 1.0:
+                shift = out[last + 1][1] - out[last][2]
+                for word in out[i:last + 1]:
+                    word[1], word[2] = round(word[1] + shift, 3), round(word[2] + shift, 3)
+                break
+    return out
+
+
 def segment(words: list) -> list[dict]:
     cues, buffer = [], []
 
