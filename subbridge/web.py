@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config, pipeline, translate
+from . import config, doubt, pipeline, translate
 
 log = logging.getLogger("subbridge.web")
 TOKEN = secrets.token_urlsafe(16)  # chặn trang web khác gửi lệnh hộ
@@ -22,7 +22,7 @@ STATE = {"running": False, "name": "", "message": "", "error": "", "done": ""}
 STYLE = """<style>body{font:15px system-ui;max-width:960px;margin:auto;padding:16px;color:#1b1b1f}
 input,select,textarea{font:inherit;padding:6px;box-sizing:border-box}button{font:inherit;padding:8px 18px;cursor:pointer}
 table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #ddd;padding:6px;vertical-align:top}
-td textarea{width:100%}video{width:100%;max-height:60vh;background:#000}.long textarea{border:2px solid #d9822b}
+td textarea{width:100%}video{width:100%;max-height:60vh;background:#000}.long textarea{border:2px solid #d9822b}.doubt{background:#fff3cd}.why{color:#8a5a00;font-size:13px}
 label{margin-right:14px;white-space:nowrap}details{margin:12px 0}td input,td textarea,details>textarea{width:100%}#state{min-height:1.4em;color:#555}</style>"""
 
 HOME = """<h1>SubBridge</h1>
@@ -39,6 +39,8 @@ HOME = """<h1>SubBridge</h1>
 <label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
 <label><input type="checkbox" name="review"> AI soát lại bản dịch</label></p>
 <p><label><input type="checkbox" name="music"> Nhạc to, tách giọng trước khi nghe (chậm hơn, chỉ bật khi thấy mất chữ)</label></p>
+<p><label><input type="checkbox" name="vision"> Cho AI xem hình những câu khó hiểu (gửi vài ảnh chụp từ video tới nguồn AI)</label></p>
+<p><label>Lồng tiếng <select name="dub"><option value="">Không</option><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option><option value="replace">Thay giọng gốc, giữ nhạc (chậm hơn)</option></select></label></p>
 <p><label><input type="checkbox" name="bilingual"> Song ngữ</label>
 <label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
 <label><input type="checkbox" name="burn"> Gắn vào video</label></p>
@@ -67,9 +69,9 @@ if (form) form.onsubmit = e => {
   e.preventDefault();
   const f = form.file.files[0];
   const q = new URLSearchParams({name: f.name, to: form.to.value, source: form.source.value, style: form.style.value,
-    look: form.look.value, note: form.note.value});
+    look: form.look.value, note: form.note.value, dub: form.dub.value});
   if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
-  for (const k of ["bilingual", "fix", "burn", "review", "music"]) if (form[k].checked) q.set(k, "1");
+  for (const k of ["bilingual", "fix", "burn", "review", "music", "vision"]) if (form[k].checked) q.set(k, "1");
   const x = new XMLHttpRequest();
   x.open("POST", "/create?" + q);
   x.setRequestHeader("X-Token", token);
@@ -110,6 +112,13 @@ if (again) {
 }
 const burn = document.getElementById("burn");
 if (burn) burn.onclick = async () => { if (await send("/burn/" + burn.dataset.job)) { seen = true; poll(); } };
+const dub = document.getElementById("dub");
+if (dub) dub.onclick = async () => {
+  if (document.querySelector("textarea[data-i].dirty")) { state.textContent = "Hãy bấm Lưu chỉnh sửa trước khi lồng tiếng."; return; }
+  if (await send("/dub/" + dub.dataset.job + "?voice=" + document.getElementById("dub-voice").value)) { seen = true; poll(); }
+};
+const only = document.getElementById("only");
+if (only) only.onchange = () => document.querySelectorAll("tr[data-row]").forEach(r => r.hidden = only.checked && !r.matches(".doubt,.long"));
 poll();
 </script>"""
 
@@ -165,7 +174,7 @@ def home() -> bytes:
     return page(HOME + (f"<h2>Đã làm</h2><ul>{items}</ul>" if items else ""))
 
 
-HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai trò, quan hệ", "Xưng và gọi")),
+HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai trò, quan hệ", "Xưng và gọi", "Giọng (nam, nữ)")),
          "glossary": ("Thuật ngữ, tên riêng", ("Gốc", "Viết trong bản dịch"))}
 
 
@@ -199,18 +208,28 @@ def job_page(ident: str) -> bytes:
                   f'src="/file/{ident}/{quote(track)}"></video>')
     links = " · ".join(f'<a href="/file/{ident}/{quote(f)}" download>{escape(f)}</a>' for f in data["files"])
     hard = set(translate.too_long(cues, lines)) if lines else set()
+    odd = doubt.reasons(cues)
     profile, names = "", {}
     if data["to"]:
         context = pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))
         profile = profile_form(ident, context)
         names = {p["label"]: p["name"] for p in context["people"] if p["label"] and p["name"]}
     rows = "".join(
-        f'<tr class="{"long" if i in hard else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(names.get(c.get("speaker"), c.get("speaker", "")))}</td>'
+        f'<tr data-row class="{"long " if i in hard else ""}{"doubt" if i in odd else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(names.get(c.get("speaker"), c.get("speaker", "")))}'
+        + (f'<br><span class="why">{escape(odd[i])}</span>' if i in odd else "") + "</td>"
         + (f"<td>{escape(c['text'])}</td>" if lines else "")
         + f'<td><textarea rows="2" data-i="{i}">{escape(lines[i] if lines else c["text"])}</textarea></td></tr>'
         for i, c in enumerate(cues))
     burn = f' <button class="job" id="burn" data-job="{ident}">Gắn vào video</button>' if data["info"]["width"] else ""
+    if lines and data["info"]["audio"]:
+        burn += (f' <select id="dub-voice"><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option>'
+                 f'<option value="replace">Thay giọng gốc, giữ nhạc</option></select> '
+                 f'<button class="job" id="dub" data-job="{ident}">Lồng tiếng</button>')
     note = f"<p>{len(hard)} dòng viền cam có thể khó đọc kịp.</p>" if hard else ""
+    if odd:
+        note += f"<p>{len(odd)} dòng nền vàng đáng ngờ, nên nghe lại: bấm mốc giờ để tua tới.</p>"
+    if note:
+        note += '<p><label><input type="checkbox" id="only"> Chỉ hiện dòng cần xem</label></p>'
     return page(f'<p><a href="/">← Trang chính</a></p><h2>{escape(data["name"])}</h2>{player}<p>Tải về: {links}</p>'
                 f'<p><button class="job" id="save" data-job="{ident}">Lưu chỉnh sửa</button>{burn}</p>{profile}{note}<table>{rows}</table>')
 
@@ -323,6 +342,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._reply(409, "Đang làm việc khác, chờ xong đã")
                 start(lambda: (pipeline.burn_in(parts[1]), parts[1])[1])
                 return self._reply(202, "Đang gắn")
+            if len(parts) == 2 and parts[0] == "dub":
+                self._drain(length)
+                voice = parse_qs(url.query).get("voice", ["over"])[0]
+                data, _, lines = pipeline.project(parts[1])
+                if lines is None or voice not in ("over", "replace"):
+                    return self._reply(400, "Lồng tiếng cần có bản dịch")
+                if not claim(data["name"]):
+                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
+                start(lambda: (pipeline.dub_in(parts[1], voice), parts[1])[1])
+                return self._reply(202, "Đang lồng tiếng")
         except (ValueError, RuntimeError, AttributeError) as error:
             return self._reply(400, str(error))
         self.send_error(404)
@@ -365,7 +394,8 @@ class Handler(BaseHTTPRequestHandler):
             return pipeline.make(source, options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
                                  options.get("style", "natural"), options.get("note", "")[:4000],
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
-                                 bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")))["id"]
+                                 bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")),
+                                 bool(options.get("vision")), options.get("dub", ""))["id"]
 
         start(work)
         self._reply(202, "Đã nhận")

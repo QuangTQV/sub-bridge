@@ -1,4 +1,6 @@
-"""Gom từ thành phụ đề dễ đọc, dùng được cho mọi ngôn ngữ."""
+"""Gom từ thành phụ đề dễ đọc, dùng được cho mọi ngôn ngữ.
+
+Mỗi từ: [chữ, bắt đầu, kết thúc, người nói, độ tin, nên ngắt sau từ này]; ba phần đầu là bắt buộc."""
 
 import unicodedata
 
@@ -34,6 +36,10 @@ def _join(words: list) -> str:
     return "".join(w[0] for w in words).strip()
 
 
+def _breaks_after(word: list) -> bool:
+    return len(word) > 5 and bool(word[5])
+
+
 def _split_point(words: list) -> int:
     """Chỗ ngắt đẹp nhất trong cụm quá dài: sau dấu câu hoặc chỗ nghỉ, càng gần cuối càng tốt."""
     total = width(_join(words))
@@ -43,7 +49,7 @@ def _split_point(words: list) -> int:
         if before < total * 0.4 or before > LINE * 2:
             continue
         last = words[k - 1][0].strip()[-1:]
-        value = before / total + (3 if sentence_end(words[k - 1][0]) else 2 if last and last in SOFT else 0)
+        value = before / total + (3 if sentence_end(words[k - 1][0]) else 2 if (last and last in SOFT) or _breaks_after(words[k - 1]) else 0)
         value += min(2.0, (words[k][1] - words[k - 1][2]) * 4)
         if value > score:
             best, score = k, value
@@ -79,6 +85,10 @@ def segment(words: list) -> list[dict]:
             cue = {"start": part[0][1], "end": part[-1][2], "text": text, "words": [list(w[:3]) for w in part]}
             if len(part[0]) > 3 and part[0][3]:
                 cue["speaker"] = part[0][3]
+            sure = [w[4] for w in part if len(w) > 4 and w[4] is not None]
+            if sure:  # [trung bình, thấp nhất trong các từ đủ dài để có nghĩa]
+                worst = [w[4] for w in part if len(w) > 4 and w[4] is not None and width(w[0].strip()) > 3]
+                cue["sure"] = [round(sum(sure) / len(sure), 2), min(worst, default=1)]
             cues.append(cue)
 
     for word in words:
@@ -105,6 +115,18 @@ def unpunctuated(words: list) -> bool:
         if run > LINE * 2.5:
             return True
     return False
+
+
+def crowded(words: list) -> list[tuple[int, int]]:
+    """Những đoạn [đầu, cuối) quá dài cho một phụ đề mà không có dấu câu ở giữa: cắt theo độ dài sẽ gãy ý."""
+    out, first = [], 0
+    for i in range(1, len(words) + 1):
+        if i < len(words) and words[i - 1][0].strip()[-1:] not in tuple(ENDS + SOFT) and words[i][1] - words[i - 1][2] <= PAUSE:
+            continue
+        if width(_join(words[first:i])) > LINE * 2:
+            out.append((first, i))
+        first = i
+    return out
 
 
 def retime(cues: list[dict]) -> list[dict]:

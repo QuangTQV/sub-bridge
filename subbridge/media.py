@@ -38,6 +38,56 @@ def extract_audio(source: Path, out: Path, rate: int = 16000, channels: int = 1)
     return out
 
 
+def frame(source: Path, at: float) -> bytes:
+    """Một khung hình JPEG nhỏ tại giây `at`; rỗng nếu không lấy được."""
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.2f}",
+                           "-i", str(source), "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-f", "mjpeg", "-q:v", "5", "-"],
+                          capture_output=True, creationflags=QUIET)
+    return done.stdout
+
+
+def decode(path: Path, rate: int, effect: str = "") -> bytes:
+    """Tiếng của file, dạng int16 mono."""
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vn",
+                           *(["-af", effect] if effect else []), "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"],
+                          capture_output=True, creationflags=QUIET)
+    if done.returncode:
+        raise RuntimeError("Không đọc được file tiếng: " + done.stderr.decode("utf-8", "replace").strip()[-300:])
+    return done.stdout
+
+
+def pitch(source: Path, out: Path, factor: float) -> Path:
+    """Đổi cao độ, giữ nguyên thời lượng. Xóa file nguồn."""
+    done = _run(["-i", source, "-af", f"aresample=44100,asetrate={round(44100 * factor)},aresample=44100,atempo={1 / factor:.5f}",
+                 "-ac", 1, out])
+    if done.returncode:
+        raise RuntimeError("Không đổi được cao độ giọng đọc: " + done.stderr.strip()[-300:])
+    source.unlink()
+    return out
+
+
+def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = None, ass: Path | None = None) -> Path:
+    """Trộn giọng đọc với tiếng gốc (tự nhỏ lại khi có giọng đọc), hoặc với nhạc nền `music` đã tách sẵn."""
+    # Nền đã tách giọng vẫn có thể sót vài câu của giọng gốc, nên cũng nhỏ lại khi có giọng đọc.
+    sound = (f"[1:a]asplit[say][key];[{'2:a' if music else '0:a:0'}]aresample=44100,apad[full];"
+             f"[full][key]sidechaincompress=threshold=0.008:ratio={1.6 if music else 2.2}:attack=40:release=500[bed];")
+    sound += "[bed][say]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[out]"
+    inputs = ["-i", source.resolve(), "-i", voice.resolve(), *(["-i", music.resolve()] if music else [])]
+    end = ["-t", f"{info['duration']:.3f}", out.resolve()]
+    if not info["width"]:
+        attempts = [["-c:a", "libmp3lame", "-b:a", "192k"]]
+    else:
+        encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+        tail = ["-map", "0:v:0", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
+        # Giữ nguyên hình nếu được; định dạng hình không cho vào MP4 được thì mới nén lại.
+        attempts = [["-vf", f"ass={ass.name}", *encode, *tail]] if ass else [["-c:v", "copy", *tail], [*encode, *tail]]
+    for options in attempts:
+        done = _run([*inputs, "-filter_complex", sound, "-map", "[out]", *options, *end], cwd=ass.parent if ass else None)
+        if not done.returncode:
+            return out
+    raise RuntimeError("Trộn tiếng thất bại: " + done.stderr.strip()[-300:])
+
+
 def burn(source: Path, ass: Path, out: Path) -> Path:
     # Chạy ngay trong thư mục chứa file .ass để khỏi phải thoát ký tự đường dẫn Windows trong bộ lọc.
     done = _run(["-i", source.resolve(), "-vf", f"ass={ass.name}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",

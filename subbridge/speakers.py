@@ -80,7 +80,7 @@ def _smooth(words: list, labels: list, first: int, last: int) -> None:
 
 
 def assign(words: list, spoken: list[tuple[float, float, int]]) -> list:
-    """Thêm người nói vào mỗi từ: [chữ, bắt đầu, kết thúc, 'S1' hoặc None]. Đánh số theo thứ tự xuất hiện."""
+    """Thêm người nói vào mỗi từ: [chữ, bắt đầu, kết thúc, 'S1' hoặc None, ...]. Đánh số theo thứ tự xuất hiện."""
     labels: list = []
     for _, start, end in (w[:3] for w in words):
         overlap: dict[int, float] = {}
@@ -105,4 +105,4 @@ def assign(words: list, spoken: list[tuple[float, float, int]]) -> list:
     for who in labels:
         if who is not None and who not in names:
             names[who] = f"S{len(names) + 1}"
-    return [[*w[:3], names.get(who)] for w, who in zip(words, labels)]
+    return [[*w[:3], names.get(who), *w[4:]] for w, who in zip(words, labels)]

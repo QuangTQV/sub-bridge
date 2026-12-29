@@ -28,6 +28,11 @@ def main() -> None:
     make.add_argument("--num-speakers", type=int, default=0, help="số người nói, nếu bạn biết")
     make.add_argument("--review", action="store_true", help="AI soát lại bản dịch thêm một lượt")
     make.add_argument("--music", action="store_true", help="tách giọng khỏi nhạc trước khi nghe; dùng khi nhạc to làm mất chữ")
+    make.add_argument("--vision", action="store_true", help="cho AI xem hình những câu khó hiểu nếu chỉ đọc chữ (gửi ảnh chụp từ video tới nguồn AI)")
+    make.add_argument("--dub", choices=["over", "replace"], default="", help="lồng tiếng bản dịch: over = thuyết minh, tiếng gốc nhỏ lại; replace = bỏ giọng gốc, giữ nhạc")
+    score = sub.add_parser("eval", help="chấm phụ đề máy làm so với phụ đề chuẩn")
+    score.add_argument("made", help="phụ đề cần chấm (.srt, .vtt)")
+    score.add_argument("reference", help="phụ đề chuẩn do người làm, cùng ngôn ngữ")
     web = sub.add_parser("web", help="giao diện trên trình duyệt")
     web.add_argument("--port", type=int, default=8766)
     args = parser.parse_args()
@@ -37,13 +42,21 @@ def main() -> None:
 
         server.serve(args.port)
         return
+    if args.command == "eval":
+        from . import evaluate, subtitles
+
+        try:
+            print(evaluate.report(evaluate.compare(*(subtitles.read(Path(p)) for p in (args.made, args.reference)))))
+        except (RuntimeError, OSError) as error:
+            sys.exit(str(error))
+        return
     failed = 0
     for name in args.files:
         source = Path(name)
         try:
             result = pipeline.make(source, args.to, args.source_language, args.style, args.note, args.bilingual,
                                    args.fix, args.look, args.burn,
-                                   args.num_speakers or (-1 if args.speakers else 0), args.review, args.music)
+                                   args.num_speakers or (-1 if args.speakers else 0), args.review, args.music, args.vision, args.dub)
         except (RuntimeError, OSError, ValueError) as error:
             print(f"{source.name}: {error}", file=sys.stderr)
             failed += 1
@@ -51,6 +64,8 @@ def main() -> None:
         print(f"{source.name} (ngôn ngữ gốc: {result['language']})")
         for path in pipeline.copy_next_to(source, result["files"]):
             print("  ", path)
+        if result["doubts"]:
+            print(f"   {result['doubts']} dòng đáng ngờ, nên nghe lại trên giao diện web")
         if result["warnings"]:
             print(f"   {result['warnings']} dòng vẫn khó đọc kịp, nên xem lại trên giao diện web")
     sys.exit(1 if failed else 0)

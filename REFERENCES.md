@@ -1,6 +1,6 @@
 # SubBridge: dự án tham khảo
 
-Số liệu lấy từ GitHub ngày 29/12/2026. Nhận xét dựa trên mô tả và trích đoạn README, **chưa cài chạy thử và chưa đọc code** dự án nào.
+Số liệu lấy từ GitHub ngày 29/12/2026. Nhận xét dựa trên mô tả và trích đoạn README, chưa cài chạy thử dự án nào. Sau đó đã đọc một phần code của whisperX, llm-subtrans, VideoLingo, VideoCaptioner và pyvideotrans.
 
 ## Đọc trước (5 dự án)
 

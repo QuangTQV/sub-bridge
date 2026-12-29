@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import config, media, segment, separate, speakers as voices, subtitles, transcribe, translate
+from . import config, doubt, dub, media, segment, separate, speakers as voices, subtitles, transcribe, translate
 
 log = logging.getLogger("subbridge.pipeline")
 SUBTITLE_FILES = (".srt", ".vtt")
@@ -59,7 +59,7 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
         return saved["cues"], saved["language"], {"duration": 0, "width": 0, "height": 0, "audio": False}
 
     info = media.probe(source)
-    model = config.get("WHISPER_MODEL", "large-v3-turbo")
+    model = transcribe.model_name(language)
     wanted = {"model": model, "asked": language, "speakers": speakers, "music": music}
     if saved and all(saved.get(k, 0) == v for k, v in wanted.items()):
         return saved["cues"], saved["language"], info
@@ -81,6 +81,9 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
         if marked != heard["words"]:
             heard.update(words=marked, punctuated=True)
             write_json(folder / "heard.json", heard)
+    if config.get("PUNCTUATE", "1") != "0" and "split" not in heard:
+        heard.update(words=translate.split_long(heard["words"]), split=True)
+        write_json(folder / "heard.json", heard)
     words = segment.rejoin(heard["words"])
     if speakers and words:
         log.info("Đang phân biệt người nói")
@@ -97,7 +100,7 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
     return cues, saved["language"], info
 
 
-PROFILE_FIELDS = {"people": ("name", "label", "role", "address"), "glossary": ("source", "target")}
+PROFILE_FIELDS = {"people": ("name", "label", "role", "address", "voice"), "glossary": ("source", "target")}
 
 
 def clean_profile(data) -> dict:
@@ -129,27 +132,30 @@ def _overlay(cues: list[dict], lines: list[str], kept: dict) -> list[str]:
     return out
 
 
-def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, review: bool) -> list[str]:
+def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, review: bool, see=None) -> list[str]:
     saved_path = folder / f"lines-{tag(to)}.json"
     saved = read_json(saved_path, {})
     kept = saved.get("kept", {})
-    if saved.get("style") != style or saved.get("note") != note:
+    if saved.get("style") != style or saved.get("note") != note or (see and not saved.get("vision")):
         saved = {}
     lines = saved.get("lines", [])[:len(cues)]
     reviewed = saved.get("reviewed", False)
 
+    context_path = folder / f"context-{tag(to)}.json"
+
     def keep(done, complete=False):
         write_json(saved_path, {"language": to, "style": style, "note": note, "lines": done, "complete": complete,
-                                "reviewed": reviewed, "kept": kept})
+                                "reviewed": reviewed, "vision": bool(see or saved.get("vision")), "kept": kept})
+        write_json(context_path, context)  # thuật ngữ mới gặp trong lúc dịch
 
     if len(lines) < len(cues) or not saved.get("complete") or (review and not reviewed):
         context = load_context(folder, to)
         # Hồ sơ người dùng đã sửa thì không để AI lập lại đè lên.
         if not context or (not context.get("edited") and context.get("for") != [to, note]):
             log.info("AI đang đọc cả video để nắm ngữ cảnh")
-            context = {"for": [to, note], "data": translate.analyze(cues, to, note)}
-        write_json(folder / f"context-{tag(to)}.json", context)
-        lines = translate.translate(cues, to, style, note, context["data"], lines, keep)
+            context = {"for": [to, note], "data": clean_profile(translate.analyze(cues, to, note))}
+        write_json(context_path, context)
+        lines = translate.translate(cues, to, style, note, context["data"], lines, keep, see)
         if review and not reviewed:
             log.info("AI đang soát lại bản dịch")
             lines = translate.review(cues, lines, to, context["data"], note)
@@ -174,14 +180,27 @@ def retranslate(ident: str, profile: dict, review: bool = False) -> list[str]:
     if not context.get("edited") or context.get("data") != profile:  # hồ sơ không đổi thì làm tiếp chỗ dở
         write_json(folder / f"context-{tag(to)}.json", {"for": [to, saved["note"]], "data": profile, "edited": True})
         write_json(saved_path, {**saved, "lines": [], "complete": False, "reviewed": False})
-    _translate(folder, cues, to, saved["style"], saved["note"], review or saved.get("reviewed", False))
+    _translate(folder, cues, to, saved["style"], saved["note"], review or saved.get("reviewed", False),
+               _eyes(Path(data["source"]), data["info"], cues) if saved.get("vision") else None)
     return export(ident)
+
+
+def _eyes(source: Path, info: dict, cues: list[dict]):
+    """Hàm lấy ảnh lúc nói câu i, None nếu file không có hình."""
+    if not info["width"] or not source.exists():
+        return None
+    return lambda i: media.frame(source, (cues[i]["start"] + cues[i]["end"]) / 2)
 
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
          bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False, speakers: int = 0,
-         review: bool = False, music: bool = False) -> dict:
-    """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc."""
+         review: bool = False, music: bool = False, vision: bool = False, voice: str = "") -> dict:
+    """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc.
+    vision: cho AI xem hình những câu khó hiểu. voice: "over" (thuyết minh) hoặc "replace" (thay hẳn giọng gốc)."""
+    if voice and not to:
+        raise RuntimeError("Lồng tiếng cần chọn ngôn ngữ đích")
+    if voice and Path(source).suffix.lower() in SUBTITLE_FILES:
+        raise RuntimeError("File phụ đề không có hình hay tiếng để lồng tiếng")
     source = Path(source)
     if not source.is_file():
         raise RuntimeError(f"Không thấy file {source}")
@@ -190,7 +209,7 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
     cues, language, info = load_cues(source, folder, source_language, speakers, music)
     lines = None
     if to:
-        lines = _translate(folder, cues, to, style, note, review)
+        lines = _translate(folder, cues, to, style, note, review, _eyes(source, info, cues) if vision else None)
     elif fix:
         fixed_path = folder / "fixed.json"
         fixed = read_json(fixed_path)
@@ -208,8 +227,10 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
     files = export(ident)
     if burn:
         files.append(burn_in(ident))
+    if voice:
+        files.append(dub_in(ident, voice, burn))
     warnings = translate.too_long(cues, lines) if lines else []
-    return {"id": ident, "language": language, "files": files, "warnings": len(warnings)}
+    return {"id": ident, "language": language, "files": files, "warnings": len(warnings), "doubts": len(doubt.reasons(cues))}
 
 
 def project(ident: str) -> tuple[dict, list[dict], list[str] | None]:
@@ -250,6 +271,41 @@ def burn_in(ident: str) -> str:
     log.info("Đang gắn phụ đề vào video (bước này lâu)")
     out = folder / f"{data['name']}.{tag(data['to'] or data['language'])}.mp4"
     media.burn(Path(data["source"]), folder / "burn.ass", out)
+    data["files"] = [*[f for f in data["files"] if f != out.name], out.name]
+    write_json(folder / "project.json", data)
+    return str(out)
+
+
+def dub_in(ident: str, voice: str = "over", burned: bool = False) -> str:
+    """Lồng tiếng bản dịch. over: tiếng gốc nhỏ lại dưới giọng đọc. replace: bỏ giọng gốc, giữ nhạc và tiếng động."""
+    data, cues, lines = project(ident)
+    folder, source, info = job_dir(ident), Path(data["source"]), data["info"]
+    if voice not in ("over", "replace"):
+        raise RuntimeError("Kiểu lồng tiếng phải là over hoặc replace")
+    if lines is None or not info["audio"]:
+        raise RuntimeError("Lồng tiếng cần có bản dịch và file nguồn có tiếng")
+    if not source.exists():
+        raise RuntimeError("Không còn thấy file nguồn để lồng tiếng")
+    spoken = dub.utterances(cues, lines)
+    if not spoken:
+        raise RuntimeError("Bản dịch không có câu nào để đọc")
+    people = clean_profile(load_context(folder, data["to"]).get("data"))["people"]
+    clips = dub.speech(spoken, data["to"], people, folder / "voice")
+    log.info("Đang xếp giọng đọc khớp thời gian")
+    speech = folder / "dub.wav"
+    late = dub.track(spoken, clips, info["duration"], speech)
+    if late:
+        log.warning("%s câu đọc trễ hơn 1 giây vì bản dịch dài hơn lời gốc", late)
+    music = None
+    if voice == "replace":
+        music = folder / "background.wav"
+        if not music.exists():
+            separate.background(source, music)
+    log.info("Đang trộn tiếng")
+    out = folder / f"{data['name']}.{tag(data['to'])}.dub.{'mp4' if info['width'] else 'mp3'}"
+    media.mix(source, speech, out, info, music, folder / "burn.ass" if burned and info["width"] else None)
+    speech.unlink(missing_ok=True)
+    data = read_json(folder / "project.json")
     data["files"] = [*[f for f in data["files"] if f != out.name], out.name]
     write_json(folder / "project.json", data)
     return str(out)

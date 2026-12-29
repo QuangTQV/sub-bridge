@@ -1,0 +1,216 @@
+"""Lồng tiếng bản dịch: gộp phụ đề thành câu nói, tạo giọng, xếp vừa khung thời gian, trộn với tiếng gốc."""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+import wave
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+import httpx
+
+from . import config, media
+from .segment import sentence_end
+
+log = logging.getLogger("subbridge.dub")
+RATE = 44100
+JOIN = 0.6       # nghỉ ngắn hơn mức này trong cùng một câu thì đọc liền
+LONGEST = 12.0   # một lần đọc không dài quá (giây)
+FASTEST = 1.4    # tăng tốc quá mức này nghe rất gượng
+GAP = 0.08
+PITCHES = ("1", "1.13", "0.9", "1.22")  # nhiều người chung một giọng thì đổi cao độ cho khác nhau
+# Mã ngôn ngữ chung chung thì chọn vùng phổ biến.
+REGIONS = {"en": "en-US", "zh": "zh-CN", "pt": "pt-BR", "es": "es-ES", "fr": "fr-FR", "de": "de-DE", "ar": "ar-EG", "bn": "bn-BD",
+           "ta": "ta-IN", "ur": "ur-PK", "nl": "nl-NL", "sw": "sw-KE", "it": "it-IT", "ko": "ko-KR"}
+
+
+def utterances(cues: list[dict], lines: list[str]) -> list[dict]:
+    """Gộp các phụ đề liền nhau của cùng một người thành từng câu nói trọn vẹn để giọng đọc không bị vụn."""
+    out: list[dict] = []
+    for cue, line in zip(cues, lines):
+        if not any(c.isalnum() for c in line):
+            continue
+        last = out[-1] if out else None
+        if (last and last["who"] == cue.get("speaker") and cue["start"] - last["end"] < JOIN
+                and not sentence_end(last["text"].split()[-1]) and cue["end"] - last["start"] <= LONGEST):
+            last["text"] += " " + line
+            last["end"] = cue["end"]
+        else:
+            out.append({"start": cue["start"], "end": cue["end"], "text": line, "who": cue.get("speaker")})
+    return out
+
+
+def schedule(starts: list[float], sizes: list[float], total: float) -> list[tuple[float, float]]:
+    """[(lúc bắt đầu, tốc độ)]. Không câu nào đè lên câu nào hay bị cắt; câu dài lấn sang khoảng nghỉ sau nó."""
+    latest = [total] * len(sizes)  # hạn chót để phần còn lại vẫn kịp đọc trước khi hết video
+    for i in range(len(sizes) - 2, -1, -1):
+        latest[i] = latest[i + 1] - sizes[i + 1] / FASTEST - GAP
+    plan, cursor = [], 0.0
+    for i, size in enumerate(sizes):
+        begin = max(cursor, min(starts[i], latest[i] - size / FASTEST))
+        until = min(latest[i], starts[i + 1] - GAP if i + 1 < len(starts) else total)
+        speed = min(FASTEST, max(1.0, size / max(0.1, until - begin)))
+        plan.append((begin, speed))
+        cursor = begin + size / speed + GAP
+    return plan
+
+
+# --- giọng đọc ---
+
+def _edge_voices() -> list[dict]:
+    import edge_tts
+
+    path = config.data_dir() / "voices.json"
+    if not path.exists() or time.time() - path.stat().st_mtime > 30 * 86400:
+        path.write_text(json.dumps(asyncio.run(edge_tts.list_voices())), encoding="utf-8")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def candidates(target: str, voices: list[dict]) -> list[dict]:
+    """Các giọng nói được ngôn ngữ đích, nhận cả mã (vi, pt-BR) lẫn tên (Brazilian Portuguese)."""
+    wanted = REGIONS.get(target.lower(), target).lower()
+    found = [v for v in voices if v["Locale"].lower() == wanted] or \
+            [v for v in voices if v["Locale"].lower().split("-")[0] == wanted.split("-")[0]]
+    if not found:
+        names = [n for n in wanted.replace("(", " ").replace(")", " ").split() if len(n) > 3]
+        score = [sum(n[:5] in v["LocaleName"].lower() for n in names) for v in voices]
+        found = [v for v, s in zip(voices, score) if s and s == max(score)]
+        found = [v for v in found if v["Locale"] == found[0]["Locale"]]
+    return found
+
+
+def cast(who: list, people: list[dict], voices: list[dict], default: str = "") -> dict:
+    """Chọn giọng cho từng người nói. Cột 'voice' trong hồ sơ là nam, nữ hoặc tên một giọng cụ thể.
+    Trả {nhãn: 'tên giọng@cao độ'}."""
+    names = {v["ShortName"] for v in voices}
+    by_label = {p.get("label"): p for p in people if p.get("label")}
+    used: dict[str, int] = {}
+    out = {}
+    for label in dict.fromkeys(who):
+        person = by_label.get(label) or (people[0] if len(people) == 1 else {})
+        asked = str(person.get("voice") or "").strip()
+        if asked in names:
+            choice = asked
+        elif default and not asked:
+            choice = default
+        else:
+            gender = {"nam": "Male", "male": "Male", "nữ": "Female", "female": "Female"}.get(asked.lower())
+            pool = [v["ShortName"] for v in voices if not gender or v["Gender"] == gender] or [v["ShortName"] for v in voices]
+            choice = min(pool, key=lambda n: (used.get(n, 0), pool.index(n)))
+        out[label] = f"{choice}@{PITCHES[used.get(choice, 0) % len(PITCHES)]}"
+        used[choice] = used.get(choice, 0) + 1
+    return out
+
+
+def _edge(text: str, voice: str, path: Path) -> None:
+    import edge_tts
+
+    for attempt in range(5):
+        try:
+            asyncio.run(edge_tts.Communicate(text, voice).save(str(path)))
+            return
+        except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
+            if attempt == 4:
+                raise
+            time.sleep(3 * (attempt + 1))
+
+
+def _openai(text: str, voice: str, path: Path) -> None:
+    key, url = config.get("OPENAI_API_KEY"), config.get("OPENAI_TTS_URL", "https://api.openai.com/v1")
+    response = httpx.post(f"{url.rstrip('/')}/audio/speech", timeout=120, headers={"Authorization": f"Bearer {key}"} if key else {},
+                          json={"model": config.get("OPENAI_TTS_MODEL", "gpt-4o-mini-tts"), "voice": voice, "input": text})
+    path.write_bytes(response.raise_for_status().content)
+
+
+def _piper(text: str, voice: str, path: Path) -> None:
+    """Chạy trên máy, không gửi gì ra ngoài. Cần `pip install piper-tts`; `voice` là đường dẫn file .onnx."""
+    # Gọi như chương trình ngoài vì piper-tts theo giấy phép GPL.
+    subprocess.run([sys.executable, "-m", "piper", "-m", voice, "-f", str(path)], input=text, text=True, encoding="utf-8",
+                   check=True, capture_output=True, timeout=300, env={**os.environ, "PYTHONUTF8": "1"}, creationflags=media.QUIET)
+
+
+ENGINES = {"edge": _edge, "openai": _openai, "piper": _piper}
+
+
+def _voices_for(target: str, who: list, people: list[dict]) -> tuple[str, dict]:
+    engine, default = config.get("DUB_ENGINE", "edge"), config.get("DUB_VOICE")
+    if engine not in ENGINES:
+        raise RuntimeError(f"DUB_ENGINE phải là một trong: {', '.join(ENGINES)}")
+    if engine != "edge":
+        if engine == "piper" and not default:
+            raise RuntimeError("DUB_ENGINE=piper cần DUB_VOICE là đường dẫn file giọng .onnx")
+        return engine, {label: default or "alloy" for label in who}
+    found = candidates(target, _edge_voices())
+    if not found and not default:
+        raise RuntimeError(f"Chưa có giọng đọc cho ngôn ngữ '{target}'. Thử dùng mã ngôn ngữ (vi, en, ja) hoặc đặt DUB_VOICE trong .env")
+    return engine, cast(who, people, found, default)
+
+
+def _samples(path: Path, speed: float = 1.0):
+    """Đọc file tiếng thành mảng int16 mono, bỏ khoảng lặng hai đầu."""
+    import numpy
+
+    raw = media.decode(path, RATE, f"atempo={speed:.4f}" if speed > 1.02 else "")
+    data = numpy.frombuffer(raw, numpy.int16)
+    loud = numpy.flatnonzero(numpy.abs(data.astype(numpy.int32)) > 300)
+    if not len(loud):
+        return data[:0]
+    pad = int(0.03 * RATE)
+    return data[max(0, loud[0] - pad):loud[-1] + pad]
+
+
+def speech(spoken: list[dict], target: str, people: list[dict], folder: Path) -> list[Path]:
+    """Tạo giọng cho mọi câu, lưu theo nội dung và giọng nên chạy lại chỉ làm phần còn thiếu."""
+    engine, chosen = _voices_for(target, [u["who"] for u in spoken], people)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = [folder / (hashlib.sha1(f"{engine}|{chosen[u['who']]}|{u['text']}".encode()).hexdigest()[:20] + ".audio") for u in spoken]
+    todo = {p: u for p, u in zip(paths, spoken) if not p.exists()}
+
+    def make(path: Path, item: dict) -> None:
+        partial = path.with_suffix(".wav" if engine == "piper" else ".mp3")
+        name, _, pitch = chosen[item["who"]].partition("@")
+        ENGINES[engine](item["text"], name, partial)
+        if not partial.exists() or partial.stat().st_size < 100:
+            raise RuntimeError("giọng đọc trả về file rỗng")
+        if pitch not in ("", "1"):  # đổi trên máy vì dịch vụ miễn phí từ chối yêu cầu đổi cao độ
+            partial = media.pitch(partial, partial.with_suffix(".pitch.wav"), float(pitch))
+        partial.replace(path)
+
+    with ThreadPoolExecutor(1 if engine == "piper" else 4) as pool:
+        jobs = [pool.submit(make, p, u) for p, u in todo.items()]
+        try:
+            for n, job in enumerate(as_completed(jobs), 1):
+                job.result()
+                if n % 10 == 0 or n == len(jobs):
+                    log.info("Đang tạo giọng đọc %s/%s câu", n, len(jobs))
+        except Exception as error:
+            for job in jobs:
+                job.cancel()
+            raise RuntimeError(f"Tạo giọng đọc lỗi ({type(error).__name__}), chạy lại sẽ làm tiếp phần còn thiếu") from error
+    return paths
+
+
+def track(spoken: list[dict], clips: list[Path], total: float, out: Path) -> int:
+    """Ghi rãnh giọng đọc dài đúng bằng video. Trả số câu bị trễ hơn 1 giây so với hình."""
+    import numpy
+
+    sizes = [max(0.05, len(_samples(c)) / RATE) for c in clips]
+    plan = schedule([u["start"] for u in spoken], sizes, total)
+    end, late = int(total * RATE), 0
+    with wave.open(str(out), "wb") as writer:
+        writer.setparams((1, 2, RATE, 0, "NONE", ""))
+        at = 0
+        for item, clip, (begin, speed) in zip(spoken, clips, plan):
+            late += begin - item["start"] > 1
+            data = _samples(clip, speed)
+            gap = max(0, int(begin * RATE) - at)
+            data = data[:max(0, end - at - gap)]
+            writer.writeframes(numpy.zeros(gap, numpy.int16).tobytes() + data.tobytes())
+            at += gap + len(data)
+        writer.writeframes(numpy.zeros(max(0, end - at), numpy.int16).tobytes())
+    return late

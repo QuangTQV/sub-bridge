@@ -5,9 +5,10 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
+import numpy
 import pytest
 
-from subbridge import llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
+from subbridge import doubt, dub, evaluate, llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -288,3 +289,191 @@ def test_separation_keeps_length_and_only_reruns_when_toggled(tmp_path, monkeypa
 def test_short_gaps_are_closed():
     cues = segment.retime([{"start": 0, "end": 2, "text": "a"}, {"start": 2.4, "end": 4, "text": "b"}, {"start": 6, "end": 8, "text": "c"}])
     assert [c["end"] for c in cues] == [2.35, 4, 8]
+
+
+def test_evaluation_scores_text_and_timing():
+    right = [{"start": 0, "end": 2, "text": "Xin chào các bạn."}, {"start": 70, "end": 72, "text": "Tạm biệt!"}]
+    assert evaluate.compare(right, right)["words"] == 0 and evaluate.compare(right, right)["starts"] == 1
+    got = evaluate.compare([{"start": 1, "end": 2, "text": "xin chào cả bạn"}], right)
+    assert got["words"] == pytest.approx(3 / 6) and got["starts"] == 0
+    assert evaluate.error_rate("今天很好", "今天不好。") == pytest.approx(1 / 4)
+    assert evaluate.tokens("Tiếng Việt, 2 lần") == ["tiếng", "việt", "2", "lần"]
+
+
+def test_doubtful_lines_are_marked_not_removed():
+    said = [[" Clear", 0, .3, None, .95], [" words.", .3, .6, None, .9], [" Mumbled", 2, 2.3, None, .3], [" things.", 2.3, 2.6, None, .4]]
+    cues = segment.segment(speakers.assign(said, [(0, 9, 0)]))
+    assert list(doubt.reasons(cues)) == [1] and cues[0]["speaker"] == "S1"
+    cues = [{"text": t} for t in ("Hi.", "Yes.", "Yes!", "yes", "Thank you for watching!", "Bye.", "Bye.")]
+    assert list(doubt.reasons(cues)) == [4, 1, 2, 3]
+    assert doubt.reasons([{"text": "♪"}, {"text": "♪"}, {"text": "♪"}]) == {}
+
+
+def test_long_video_is_read_in_parts_and_batches_end_at_pauses(monkeypatch):
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda s, u: asked.append(u) or '{"summary": "p%s"}' % len(asked))
+    cues = [{"text": f"{i} " + "x" * 98} for i in range(1300)]
+    assert translate.analyze(cues, "vi") == {"summary": "p3"}
+    assert '"p1"' in asked[1] and '"p2"' in asked[2] and all(sum(f"\n{i} x" in a for a in asked) == 1 for i in (1, 499, 500, 1299))
+
+    cues = [{"start": i + (5 if i >= 27 else 0), "end": i + .9 + (5 if i >= 27 else 0), "text": f"Bob {i}", "words": []} for i in range(60)]
+    sizes, context = [], {"glossary": [{"source": "Al", "target": "An"}]}
+
+    def ai(system, user):
+        batch = json.loads(user)["translate"]
+        sizes.append(len(batch))
+        return json.dumps({"lines": {k: "Bốp " + k for k in batch}, "terms": {"Bob": "Bốp", "Zed": "Bốp", "al": "khác", "0": "không có"}})
+
+    monkeypatch.setattr(llm, "complete", ai)
+    translate.translate(cues, "vi", context=context)
+    assert sizes == [27, 33]
+    assert context["glossary"] == [{"source": "Al", "target": "An"}, {"source": "Bob", "target": "Bốp"}]
+
+
+def test_unclear_lines_are_translated_with_a_frame(monkeypatch):
+    cues = [{"start": i, "end": i + 1, "text": f"line {i}", "words": []} for i in range(3)]
+    seen = []
+
+    def ai(system, user, images=()):
+        if images:
+            seen.append(images)
+            return '{"lines": {"1": "máy kéo", "2": "không được hỏi"}}'
+        return '{"lines": {"0": "a", "1": "cái này", "2": "c"}, "look": [1, 99]}'
+
+    monkeypatch.setattr(llm, "complete", ai)
+    assert translate.translate(cues, "vi", context={}, see=lambda i: b"jpg%d" % i) == ["a", "máy kéo", "c"]
+    assert seen == [[b"jpg1"]]
+    assert translate.translate(cues, "vi", context={}) == ["a", "cái này", "c"] and len(seen) == 1
+
+
+def test_long_sentences_break_where_the_ai_says(monkeypatch):
+    said = words([f" word{i}" for i in range(20)], step=.26)
+    text = "".join(w[0] for w in said).strip()
+    monkeypatch.setattr(llm, "complete", lambda s, u: json.dumps({"0": text.replace("word8 ", "word8\n")}))
+    marked = translate.split_long(said)
+    assert [w[:3] for w in marked] == said and [i for i, w in enumerate(marked) if w[5]] == [8]
+    assert segment.segment(marked)[0]["text"].endswith("word8")
+    assert not segment.crowded(words([" word,"] * 40))
+
+
+def test_claude_images_travel_inside_the_prompt(monkeypatch):
+    sent = []
+
+    def run(name, args, prompt, output="", images=()):
+        sent.append((args, json.loads(prompt)))
+        return '{"type":"system"}\n{"type":"result","is_error":false,"result":"ok"}\n'
+
+    monkeypatch.setattr(llm, "_run_cli", run)
+    monkeypatch.setenv("LLM_CHAIN", "command,claude_cli")
+    monkeypatch.setenv("AI_COMMAND", "x")
+    assert llm.complete("s", "u", [b"jpg"]) == "ok"
+    args, message = sent[0]
+    assert args[args.index("--tools") + 1] == "" and message["message"]["content"][0]["source"]["data"] == "anBn"
+
+
+def test_dub_schedule_never_overlaps_or_runs_past_the_end():
+    plan = dub.schedule([0, 2, 4, 9], [3, 3, 1, 3], 10)
+    ends = [b + s / v for (b, v), s in zip(plan, [3, 3, 1, 3])]
+    assert all(e <= b for e, (b, _) in zip(ends, plan[1:])) and ends[-1] <= 10.001
+    assert all(1 <= v <= dub.FASTEST for _, v in plan)
+    assert dub.schedule([1, 5], [1, 1], 10) == [(1, 1.0), (5, 1.0)]
+
+
+def test_dub_groups_sentences_and_casts_voices():
+    cues = [{"start": 0, "end": 1, "speaker": "S1"}, {"start": 1.1, "end": 2, "speaker": "S1"}, {"start": 2.1, "end": 3, "speaker": "S2"},
+            {"start": 3, "end": 4, "speaker": "S2"}]
+    spoken = dub.utterances(cues, ["Một câu", "dài.", "Khác", "♪"])
+    assert [(u["text"], u["who"], u["end"]) for u in spoken] == [("Một câu dài.", "S1", 2), ("Khác", "S2", 3)]
+    voices = [{"ShortName": n, "Gender": g, "Locale": l, "LocaleName": m} for n, g, l, m in (
+        ("vi-F", "Female", "vi-VN", "Vietnamese (Vietnam)"), ("vi-M", "Male", "vi-VN", "Vietnamese (Vietnam)"),
+        ("pt-P", "Male", "pt-PT", "Portuguese (Portugal)"), ("pt-B", "Male", "pt-BR", "Portuguese (Brazil)"))]
+    assert [v["ShortName"] for v in dub.candidates("pt", voices)] == ["pt-B"]
+    assert [v["ShortName"] for v in dub.candidates("Brazilian Portuguese", voices)] == ["pt-B"]
+    assert dub.candidates("Klingon", voices) == []
+    people = [{"label": "S1", "voice": "nam"}, {"label": "S2", "voice": "Nam"}, {"label": "S3", "voice": ""}]
+    assert dub.cast(["S1", "S2", "S1", "S3"], people, voices[:2]) == {"S1": "vi-M@1", "S2": "vi-M@1.13", "S3": "vi-F@1"}
+
+
+def test_dubbed_video_and_audio(tmp_path, monkeypatch):
+    video, audio = tmp_path / "v.mkv", tmp_path / "a.mp3"
+    media._run(["-f", "lavfi", "-i", "color=c=black:s=320x180", "-f", "lavfi", "-i", "sine", "-t", "4", "-pix_fmt", "yuv420p", video])
+    media._run(["-f", "lavfi", "-i", "sine", "-t", "4", audio])
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: {"language": "en", "words": words([" Hello", " world."], start=1)})
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    monkeypatch.setattr(dub, "_edge_voices", lambda: [{"ShortName": "vi-F", "Gender": "Female", "Locale": "vi-VN", "LocaleName": "x"}])
+    monkeypatch.setattr(separate, "_engine", lambda: lambda samples: samples.mean(axis=0))
+    made = []
+
+    def voice(text, name, path):
+        made.append(text)
+        media._run(["-f", "lavfi", "-i", "sine=frequency=2000", "-t", "1", path])
+
+    monkeypatch.setitem(dub.ENGINES, "edge", voice)
+    for source, end in ((video, ".mp4"), (audio, ".mp3")):
+        for mode in ("over", "replace"):
+            out = Path(pipeline.make(source, "vi", voice=mode, burn=source == video)["files"][-1])
+            info = media.probe(out)
+            assert out.name == f"{source.stem}.vi.dub{end}" and info["audio"] and abs(info["duration"] - 4) < .15
+    assert made == ["T:Hello world."] * 2  # chạy lại dùng giọng đã tạo
+    with pytest.raises(RuntimeError, match="ngôn ngữ đích"):
+        pipeline.make(video, voice="over")
+    page = web.job_page(pipeline.job_id(video)).decode()
+    assert 'id="dub"' in page and "v.vi.dub.mp4" in page
+
+
+def test_shared_voice_is_pitched(tmp_path, monkeypatch):
+    monkeypatch.setattr(dub, "_edge_voices", lambda: [{"ShortName": "vi-F", "Gender": "Female", "Locale": "vi-VN", "LocaleName": "x"}])
+    monkeypatch.setitem(dub.ENGINES, "edge", lambda text, name, path: media._run(["-f", "lavfi", "-i", "sine=frequency=400", "-t", "1", path]))
+    a, b = dub.speech([{"text": "a", "who": "S1"}, {"text": "b", "who": "S2"}], "vi", [], tmp_path / "voice")
+    tones = [abs(numpy.fft.rfft(dub._samples(p)[:22050])).argmax() * 2 for p in (a, b)]
+    assert tones == [400, pytest.approx(452, abs=4)] and abs(len(dub._samples(a)) - len(dub._samples(b))) < 4000
+    assert sorted(p.name for p in (tmp_path / "voice").iterdir()) == sorted((a.name, b.name))
+
+
+def test_web_dub_request_and_doubt_marks(tmp_path, monkeypatch):
+    audio = tmp_path / "a.mp3"
+    media._run(["-f", "lavfi", "-i", "sine", "-t", "2", audio])
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: {"language": "en", "words": [[" Hi.", 0, .5, None, .2]]})
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    asked = []
+    monkeypatch.setattr(pipeline, "dub_in", lambda ident, voice: asked.append((ident, voice)))
+    ident = pipeline.make(audio, "vi")["id"]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, token = f"http://127.0.0.1:{server.server_port}", {"X-Token": web.TOKEN}
+    try:
+        page = httpx.get(f"{url}/job/{ident}").text
+        assert "máy nghe không chắc" in page and 'id="only"' in page
+        assert httpx.post(f"{url}/dub/{ident}").status_code == 403
+        assert httpx.post(f"{url}/dub/{ident}?voice=x", headers=token).status_code == 400
+        assert httpx.post(f"{url}/dub/{ident}?voice=replace", headers=token).status_code == 202
+        for _ in range(100):
+            if not httpx.get(f"{url}/status").json()["running"]:
+                break
+            time.sleep(0.05)
+        assert asked == [(ident, "replace")]
+    finally:
+        server.shutdown()
+
+
+def test_segments_do_not_stick_together():
+    from types import SimpleNamespace as N
+    make = lambda *said: N(words=[N(word=w, start=0, end=1, probability=1) for w in said])
+    assert [w[0] for w in transcribe._words(make("là", " vì", " nhận"), 2)] == [" là", " vì", " nhận"]
+    assert [w[0] for w in transcribe._words(make("今", "天"))] == ["今", "天"] and transcribe._words(N(words=None)) == []
+
+
+def test_quiet_speech_is_raised_next_to_loud():
+    t = numpy.arange(16000 * 6, dtype=numpy.float32) / 16000
+    tone = numpy.sin(2 * numpy.pi * 200 * t).astype(numpy.float32)
+    out = transcribe.level(numpy.concatenate([tone * .6, tone * .012]))
+    assert len(out) == 16000 * 12 and abs(out[:48000]).max() == pytest.approx(.6, abs=.01)
+    assert abs(out[-48000:]).max() == pytest.approx(.36, abs=.02) and abs(out).max() <= 1
+    assert transcribe.level(numpy.zeros(100, numpy.float32)).max() == 0
+
+
+def test_silent_dropouts_are_found():
+    said = [[" a", 0, 1], [" b", 1, 2], [" c", 9, 10]]
+    assert transcribe.holes([(0, 10), (20, 23), (30, 31)], said) == [(2, 9), (20, 23)]
+    assert transcribe.holes([(0, 9)], [[" kéo", 0, 9]]) == [(1.2, 9)]  # từ bị kéo dài để phủ câu bị bỏ sót
+    assert transcribe.holes([(0, 3.5)], said) == [] and transcribe.holes([], said) == []
