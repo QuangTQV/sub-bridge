@@ -75,6 +75,19 @@ def segment(words: list) -> list[dict]:
     return retime(cues)
 
 
+def unpunctuated(words: list) -> bool:
+    """Có đoạn dài hơn một phụ đề mà không hề có dấu câu: máy nghe đã bỏ dấu, ngắt dòng sẽ cắt giữa ý."""
+    run = 0
+    for word in words:
+        text = word[0].strip()
+        run += width(word[0])
+        if text and text[-1] in ENDS + SOFT:
+            run = 0
+        if run > LINE * 2.5:
+            return True
+    return False
+
+
 def retime(cues: list[dict]) -> list[dict]:
     """Kéo dài phụ đề ngắn cho kịp đọc, nhưng không đè lên câu sau."""
     for i, cue in enumerate(cues):

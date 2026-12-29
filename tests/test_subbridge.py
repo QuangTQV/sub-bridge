@@ -172,3 +172,23 @@ def test_turning_on_speakers_reuses_transcript_and_sends_labels(tmp_path, monkey
     before = len(asked)
     pipeline.make(audio, "vi", speakers=-1, review=True)
     assert len(asked) == before
+
+
+def test_long_turns_survive_missing_punctuation():
+    said = words([" w"] * 12)
+    labelled = speakers.assign(said, [(0.0, 1.75, 0), (1.8, 9.0, 1)])
+    assert [w[3] for w in labelled] == ["S1"] * 6 + ["S2"] * 6
+
+
+def test_punctuation_is_copied_without_changing_words(monkeypatch):
+    said = words([" hello", " world", " how", " are", " you"])
+    monkeypatch.setattr(llm, "complete", lambda s, u: "Hello, world! How were you?")
+    marked = translate.punctuate(said)
+    assert [w[0] for w in marked] == [" hello,", " world!", " how", " are", " you?"]
+    assert [w[1:] for w in marked] == [w[1:] for w in said]
+    chinese = words(list("今天很好我们走吧"))
+    monkeypatch.setattr(llm, "complete", lambda s, u: "今天很好。我们走吧！")
+    assert "".join(w[0] for w in translate.punctuate(chinese)) == "今天很好。我们走吧！"
+    monkeypatch.setattr(llm, "complete", lambda s, u: None)
+    assert translate.punctuate(said) == said
+    assert segment.unpunctuated(words([" word"] * 40)) and not segment.unpunctuated(words([" word."] * 40))

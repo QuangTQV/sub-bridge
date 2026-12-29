@@ -70,7 +70,7 @@ Chạy lại cùng một file sẽ dùng lại phần đã nhận diện và đ�
 python -m subbridge make phim.mp4 --to vi --speakers --review
 ```
 
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) chạy trên máy (tải thêm khoảng 47 MB, không cần tài khoản). Phụ đề được tách khi đổi người, AI lập hồ sơ từng người (vai trò, cách xưng hô) rồi mới dịch. Nhãn là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm.
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) chạy trên máy (tải thêm khoảng 47 MB, không cần tài khoản). Phụ đề được tách khi đổi người, AI lập hồ sơ từng người (vai trò, cách xưng hô) rồi mới dịch. Đổi ngưỡng gom giọng bằng `SPEAKER_THRESHOLD` nếu ra thừa hoặc thiếu người. Nhãn là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm.
 
 ## Ngôn ngữ
 
@@ -81,7 +81,8 @@ Whisper nhận diện được gần 100 ngôn ngữ. Phần dịch phụ thuộ
 | Phần | Tình trạng |
 | --- | --- |
 | Tiếng Anh, tiếng Nhật → tiếng Việt; tiếng Nhật → tiếng Anh, bằng Claude Code | Đã chạy thật, với video giọng đọc tổng hợp, một người nói, không nhạc nền |
-| Phân biệt người nói | Đã chạy thật trên hội thoại 3 giọng tổng hợp; đúng người trừ một từ. Chưa thử giọng người thật |
+| Phân biệt người nói | Đã chạy thật trên giọng tổng hợp và vài đoạn giọng người ngắn (tiếng Anh 2 người, tiếng Trung 4 người) |
+| Khôi phục dấu câu | Đã chạy thật với tiếng Anh và tiếng Trung |
 | Gắn phụ đề, song ngữ, sáng từng chữ | Đã chạy thật |
 | Video ồn, có nhạc, hoặc dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
@@ -90,7 +91,7 @@ Whisper nhận diện được gần 100 ngôn ngữ. Phần dịch phụ thuộ
 ## Giới hạn
 
 - Một người dùng, chạy trên máy cá nhân; không mở cổng web ra mạng.
-- Lời thoại được gửi tới nguồn AI bạn chọn khi dịch. Phần nhận diện chạy hoàn toàn trên máy.
+- Nhận diện chạy trên máy. Lời thoại được gửi tới nguồn AI bạn chọn khi dịch, soát lỗi, và khi máy nghe bỏ dấu câu cần chèn lại (tắt bằng `PUNCTUATE=0`).
 - `codex` chạy ở chế độ chỉ đọc nhưng vẫn đọc được file trên máy; với video không rõ nguồn gốc hãy dùng nguồn khác.
 
 ## Phát triển

@@ -74,6 +74,12 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0)
     if heard is None:
         heard = {**transcribe.transcribe(audio, language, info["duration"]), "model": model, "asked": language}
         write_json(folder / "heard.json", heard)
+    if config.get("PUNCTUATE", "1") != "0" and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
+        log.info("Lời nghe được thiếu dấu câu, AI đang thêm dấu để ngắt câu đúng chỗ")
+        marked = translate.punctuate(heard["words"])
+        if marked != heard["words"]:
+            heard.update(words=marked, punctuated=True)
+            write_json(folder / "heard.json", heard)
     words = heard["words"]
     if speakers and words:
         log.info("Đang phân biệt người nói")

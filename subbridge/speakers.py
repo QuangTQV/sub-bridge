@@ -13,6 +13,7 @@ log = logging.getLogger("subbridge.speakers")
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 SEGMENTATION = "sherpa-onnx-pyannote-segmentation-3-0"
 EMBEDDING = "nemo_en_titanet_small.onnx"
+SLIVER = 0.8  # mẩu đổi người ngắn hơn mức này giữa câu coi là nhận sai
 BREATH = 0.3  # nghỉ dài hơn thì coi là có thể đổi lượt
 NEAR = 0.5  # từ rơi vào khoảng hở thì gán cho đoạn nói gần nhất trong tầm này (giây)
 
@@ -62,6 +63,22 @@ def turns(audio, count: int = -1) -> list[tuple[float, float, int]]:
     return [(r.start, r.end, r.speaker) for r in result]
 
 
+def _smooth(words: list, labels: list, first: int, last: int) -> None:
+    spent: dict = {}
+    for k in range(first, last):
+        if labels[k] is not None:
+            spent[labels[k]] = spent.get(labels[k], 0) + words[k][2] - words[k][1] + 0.01
+    if not spent:
+        return
+    main = max(spent, key=spent.get)
+    start = first
+    for i in range(first + 1, last + 1):
+        if i == last or labels[i] != labels[start]:
+            if words[i - 1][2] - words[start][1] < SLIVER:
+                labels[start:i] = [main] * (i - start)
+            start = i
+
+
 def assign(words: list, spoken: list[tuple[float, float, int]]) -> list:
     """Thêm người nói vào mỗi từ: [chữ, bắt đầu, kết thúc, 'S1' hoặc None]. Đánh số theo thứ tự xuất hiện."""
     labels: list = []
@@ -76,18 +93,13 @@ def assign(words: list, spoken: list[tuple[float, float, int]]) -> list:
             continue
         near = min(spoken, key=lambda t: max(0, start - t[1], t[0] - end), default=None)
         labels.append(near[2] if near and max(0, start - near[1], near[0] - end) <= NEAR else None)
-    # Người ta hiếm khi đổi lượt giữa một câu liền mạch, còn mép đoạn của model thì hay lệch vài từ:
-    # mỗi cụm (đến hết câu hoặc chỗ nghỉ) lấy người nói chiếm nhiều thời gian nhất.
+    # Mép đoạn của model hay lệch vài từ: mẩu rất ngắn nằm giữa một câu liền mạch thì theo người nói chính
+    # của câu. Mẩu dài giữ nguyên, vì khi phụ đề thiếu dấu câu một "câu" có thể chứa nhiều lượt nói.
     first = 0
     for i in range(1, len(words) + 1):
         if i < len(words) and not sentence_end(words[i - 1][0]) and words[i][1] - words[i - 1][2] <= BREATH:
             continue
-        spent: dict = {}
-        for k in range(first, i):
-            if labels[k] is not None:
-                spent[labels[k]] = spent.get(labels[k], 0) + words[k][2] - words[k][1] + 0.01
-        if spent:
-            labels[first:i] = [max(spent, key=spent.get)] * (i - first)
+        _smooth(words, labels, first, i)
         first = i
     names: dict = {}
     for who in labels:

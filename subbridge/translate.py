@@ -1,11 +1,13 @@
 """Dịch và sửa phụ đề bằng AI, có ngữ cảnh cả video."""
 
+import difflib
 import json
 import logging
 import re
+import unicodedata
 
 from . import llm
-from .segment import SPEED, width
+from .segment import ENDS, SOFT, SPEED, width
 
 log = logging.getLogger("subbridge.translate")
 BATCH = 40
@@ -122,6 +124,55 @@ def review(cues: list[dict], lines: list[str], target: str, context: dict, note:
             if key in batch and isinstance(value, str) and value.strip():
                 out[int(key)] = value.strip()
     return out
+
+
+CHUNK = 1500
+
+
+def _letters(text: str) -> list[tuple[int, str]]:
+    """(vị trí, chữ thường) của mọi ký tự không phải dấu câu hay khoảng trắng."""
+    return [(i, c.lower()) for i, c in enumerate(text) if unicodedata.category(c)[0] not in "PZC"]
+
+
+def punctuate(words: list) -> list:
+    """Chèn dấu câu vào lời nghe được. AI chỉ được góp dấu: chữ và mốc thời gian luôn giữ của máy nghe."""
+    system = (f"Bản chép lời sau do máy nghe nên thiếu dấu câu. {DATA_RULE}\n"
+              "Chèn dấu câu đúng theo ngôn ngữ của nó. Giữ nguyên từng chữ, không sửa, không thêm, không bớt, không dịch.\n"
+              "Chỉ trả về đoạn văn đã có dấu.")
+    out = [list(w) for w in words]
+    first = 0
+    while first < len(out):
+        last, size = first, 0
+        while last < len(out) and size < CHUNK:
+            size += len(out[last][0])
+            last += 1
+        text = "".join(w[0] for w in out[first:last]).strip()
+        reply = llm.complete(system, text)
+        if reply is None:
+            break
+        _transfer(out, first, last, reply)
+        first = last
+    return out
+
+
+def _transfer(words: list, first: int, last: int, punctuated: str) -> None:
+    ends = {}  # vị trí chữ cuối của mỗi từ trong dãy chữ liền -> chỉ số từ
+    source: list[str] = []
+    for k in range(first, last):
+        letters = [c for _, c in _letters(words[k][0])]
+        if letters:
+            source += letters
+            ends[len(source) - 1] = k
+    target = _letters(punctuated)
+    matcher = difflib.SequenceMatcher(a=source, b=[c for _, c in target], autojunk=False)
+    for block in matcher.get_matching_blocks():
+        for offset in range(block.size):
+            k = ends.get(block.a + offset)
+            if k is None:
+                continue
+            after = punctuated[target[block.b + offset][0] + 1:].lstrip(" ")[:1]
+            if after and after in ENDS + SOFT and words[k][0].rstrip()[-1:] not in ENDS + SOFT:
+                words[k][0] = words[k][0].rstrip() + after
 
 
 def too_long(cues: list[dict], lines: list[str]) -> list[int]:
