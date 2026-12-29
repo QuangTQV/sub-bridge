@@ -1,0 +1,8 @@
+faster-whisper>=1.1
+onnxruntime<1.21; sys_platform == "win32"
+imageio-ffmpeg>=0.5
+httpx>=0.27
+anthropic>=0.80
+pytest>=8
+ctranslate2==4.6.0; sys_platform == "win32"   # bản mới hơn bị sập khi nạp model
+setuptools<81; sys_platform == "win32"

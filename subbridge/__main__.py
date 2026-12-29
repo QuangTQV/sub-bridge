@@ -1,0 +1,55 @@
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+from . import config, pipeline
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    config.load_env()
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    logging.getLogger("subbridge").setLevel(logging.INFO)
+    parser = argparse.ArgumentParser(prog="subbridge", description="Tạo và dịch phụ đề")
+    sub = parser.add_subparsers(dest="command", required=True)
+    make = sub.add_parser("make", help="tạo phụ đề cho video, âm thanh, hoặc dịch file .srt/.vtt")
+    make.add_argument("files", nargs="+")
+    make.add_argument("--to", default="", help="ngôn ngữ cần dịch sang: vi, en, ja, 'Brazilian Portuguese'...")
+    make.add_argument("--from", dest="source_language", default="", help="mã ngôn ngữ gốc; bỏ trống để tự nhận")
+    make.add_argument("--style", default="natural", help="natural, engaging, formal hoặc mô tả văn phong")
+    make.add_argument("--note", default="", help="bối cảnh, xưng hô, thuật ngữ bạn muốn")
+    make.add_argument("--bilingual", action="store_true", help="kèm cả dòng tiếng gốc")
+    make.add_argument("--fix", action="store_true", help="AI soát lỗi phụ đề tiếng gốc (khi không dịch)")
+    make.add_argument("--burn", action="store_true", help="xuất thêm video đã gắn phụ đề")
+    make.add_argument("--look", choices=["clean", "bold", "box", "karaoke"], default="clean", help="kiểu chữ khi gắn vào video")
+    web = sub.add_parser("web", help="giao diện trên trình duyệt")
+    web.add_argument("--port", type=int, default=8766)
+    args = parser.parse_args()
+
+    if args.command == "web":
+        from . import web as server
+
+        server.serve(args.port)
+        return
+    failed = 0
+    for name in args.files:
+        source = Path(name)
+        try:
+            result = pipeline.make(source, args.to, args.source_language, args.style, args.note, args.bilingual,
+                                   args.fix, args.look, args.burn)
+        except (RuntimeError, OSError, ValueError) as error:
+            print(f"{source.name}: {error}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"{source.name} (ngôn ngữ gốc: {result['language']})")
+        for path in pipeline.copy_next_to(source, result["files"]):
+            print("  ", path)
+        if result["warnings"]:
+            print(f"   {result['warnings']} dòng vẫn khó đọc kịp, nên xem lại trên giao diện web")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

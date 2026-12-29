@@ -1,0 +1,105 @@
+"""Gom từ thành phụ đề dễ đọc, dùng được cho mọi ngôn ngữ."""
+
+import unicodedata
+
+LINE = 42          # độ rộng một dòng (chữ Hán, Kana, Hangul tính 2)
+MAX_SECONDS = 7.0
+MIN_SECONDS = 1.0
+PAUSE = 0.6        # nghỉ dài hơn thì sang phụ đề mới
+SPEED = 17         # số đơn vị độ rộng đọc được mỗi giây
+ENDS = ".?!。？！…؟।"
+SOFT = ",;:，、；：،"
+
+
+# Dấu chấm sau những từ này không phải hết câu.
+ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "mt", "gen", "no", "tp", "ths", "ts"}
+
+
+def sentence_end(word: str) -> bool:
+    word = word.strip()
+    if not word or word[-1] not in ENDS:
+        return False
+    stem = word[:-1].lower()
+    # Bỏ qua viết tắt và chữ cái đầu tên riêng (J. K.).
+    return not (word[-1] == "." and (stem in ABBREVIATIONS or (len(stem) == 1 and stem.isalpha())))
+
+
+def width(text: str) -> int:
+    return sum(0 if unicodedata.category(c).startswith("M") else 2 if unicodedata.east_asian_width(c) in "WF" else 1
+               for c in text)
+
+
+def _join(words: list) -> str:
+    return "".join(w[0] for w in words).strip()
+
+
+def _split_point(words: list) -> int:
+    """Chỗ ngắt đẹp nhất trong cụm quá dài: sau dấu câu hoặc chỗ nghỉ, càng gần cuối càng tốt."""
+    total = width(_join(words))
+    best, score = len(words) - 1, -1.0
+    for k in range(1, len(words)):
+        before = width(_join(words[:k]))
+        if before < total * 0.4 or before > LINE * 2:
+            continue
+        last = words[k - 1][0].strip()[-1:]
+        value = before / total + (3 if sentence_end(words[k - 1][0]) else 2 if last and last in SOFT else 0)
+        value += min(2.0, (words[k][1] - words[k - 1][2]) * 4)
+        if value > score:
+            best, score = k, value
+    return best
+
+
+def segment(words: list) -> list[dict]:
+    cues, buffer = [], []
+
+    def flush(count: int) -> None:
+        nonlocal buffer
+        part, buffer = buffer[:count], buffer[count:]
+        text = _join(part)
+        if text:
+            cues.append({"start": part[0][1], "end": part[-1][2], "text": text,
+                         "words": [[w[0], w[1], w[2]] for w in part]})
+
+    for word in words:
+        if buffer and word[1] - buffer[-1][2] > PAUSE:
+            flush(len(buffer))
+        buffer.append(word)
+        while len(buffer) > 1 and (width(_join(buffer)) > LINE * 2 or buffer[-1][2] - buffer[0][1] > MAX_SECONDS):
+            flush(_split_point(buffer))
+        if sentence_end(word[0]) and width(_join(buffer)) >= 15:
+            flush(len(buffer))
+    flush(len(buffer))
+    return retime(cues)
+
+
+def retime(cues: list[dict]) -> list[dict]:
+    """Kéo dài phụ đề ngắn cho kịp đọc, nhưng không đè lên câu sau."""
+    for i, cue in enumerate(cues):
+        wanted = cue["start"] + max(MIN_SECONDS, width(cue["text"]) / SPEED)
+        limit = cues[i + 1]["start"] - 0.05 if i + 1 < len(cues) else wanted
+        cue["end"] = round(max(cue["end"], min(wanted, limit)), 3)
+    return cues
+
+
+def wrap(text: str, line: int = LINE) -> list[str]:
+    """Chia tối đa hai dòng cân nhau. Ngắt ở khoảng trắng, hoặc giữa các chữ với ngôn ngữ không cách từ."""
+    text = " ".join(text.split())
+    total = width(text)
+    if total <= line:
+        return [text] if text else []
+    spaced = " " in text
+    options = []
+    for i in range(1, len(text)):
+        before, after = text[i - 1], text[i]
+        wide = "W" in (unicodedata.east_asian_width(before), unicodedata.east_asian_width(after))
+        if not (after == " " or wide or (not spaced and not unicodedata.category(after).startswith("M"))):
+            continue
+        if after in ENDS + SOFT:
+            continue
+        first = width(text[:i].strip())
+        cost = abs(total - 2 * first) - (8 if before in ENDS + SOFT else 0)
+        options.append((cost, i))
+    if not options:
+        return [text]
+    cut = min(options)[1]
+    return [text[:cut].strip(), text[cut:].strip()]
