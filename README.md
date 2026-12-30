@@ -99,6 +99,8 @@ flowchart LR
 - An AI provider if you want translation, see [Configuration](#configuration).
 - Node.js or Deno if you want to download from YouTube links.
 
+**Windows, without Git:** download the zip from [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), extract it and double-click `SubBridge.cmd`. The first start installs the required packages.
+
 **Windows (PowerShell)**
 
 ```powershell

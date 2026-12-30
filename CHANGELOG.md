@@ -1,0 +1,34 @@
+# Changelog
+
+## 1.0.0
+
+First release. SubBridge creates, translates and dubs subtitles for video and audio. Speech recognition runs on your own computer; an AI provider of your choice translates.
+
+### Highlights
+
+- **Context-aware translation:** the AI reads the dialogue first, then keeps names, forms of address and terminology consistent.
+- **Editor in the browser:** edit text and timing, drag lines on a waveform, undo, and retranslate a single line. Doubtful lines are marked.
+- **Chrome and Edge extension:** subtitles on top of the video you are watching, live subtitles for any tab, and a learning mode that explains a word in its sentence.
+- **Dubbing:** voice-over or replacement of the original voices, with a voice for each speaker.
+- **Inputs and outputs:** video, audio, links and existing subtitles in; SRT, VTT, MKV or burned-in video out.
+- **Interface in English and Vietnamese.**
+
+### Install on Windows
+
+1. Install [Python 3.11 or later](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
+2. Download `SubBridge-1.0.0.zip` below and extract it to a permanent folder.
+3. Double-click `SubBridge.cmd`. The first start installs the required packages, which takes several minutes. Windows may warn about a downloaded file, because the script is not signed.
+4. For translation, sign in to Claude Code or add an API key under **Settings**. Subtitles in the original language need no AI provider.
+
+The speech model (about 1.6 GB) is downloaded with your first video.
+
+**Browser extension:** it is already in the `extension` folder. Open `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, press **Load unpacked** and choose that folder. `SubBridge-extension-1.0.0.zip` contains only the extension; extract it before loading.
+
+### Known limitations
+
+- Tested on Windows only. Linux, macOS and GPU use are untested.
+- Noisy films still contain errors: 27% of words were wrong on a 12-minute action film. Check the result before publishing it.
+- Live subtitles run several seconds behind the speech.
+- DRM-protected services such as Netflix are not supported.
+
+See [What has been tested](https://github.com/QuangTQV/sub-bridge#what-has-been-tested) for details.

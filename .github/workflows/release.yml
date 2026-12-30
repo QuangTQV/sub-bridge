@@ -1,0 +1,22 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build archives and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          V="${TAG#v}"
+          awk -v v="$V" '/^## /{on=($2==v); next} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          git archive --format=zip --prefix="SubBridge-$V/" -o "SubBridge-$V.zip" HEAD
+          git archive --format=zip -o "SubBridge-extension-$V.zip" HEAD:extension
+          gh release create "$TAG" "SubBridge-$V.zip" "SubBridge-extension-$V.zip" --title "SubBridge $V" --notes-file notes.md --verify-tag

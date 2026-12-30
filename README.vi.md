@@ -96,6 +96,8 @@ flowchart LR
 - Một nguồn AI nếu muốn dịch, xem [Cấu hình](#cấu-hình).
 - Node.js hoặc Deno nếu muốn tải video từ link YouTube.
 
+**Windows, không cần Git:** tải file zip ở [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), giải nén rồi bấm đúp `SubBridge.cmd`. Lần đầu sẽ tự cài các gói cần thiết.
+
 **Windows (PowerShell)**
 
 ```powershell
