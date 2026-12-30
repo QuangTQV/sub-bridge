@@ -33,6 +33,41 @@ def _engine():
     return process
 
 
+def spoken(source: Path, spans: list[tuple[float, float]]) -> list[tuple]:
+    """Trong các khoảng ồn này, chỗ nào thật ra có tiếng người? Tách giọng rồi dò, vì nhạc và tiếng nổ che mất lời.
+    [(bắt đầu, kết thúc, giọng đã tách 16 kHz)]"""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    process, found = _engine(), []
+    total, done = sum(e - s for s, e in spans), 0.0
+    options = VadOptions(threshold=0.35, min_silence_duration_ms=500, speech_pad_ms=200)
+    for start, end in spans:
+        at = start
+        while at < end:
+            stop = min(end, at + CHUNK)
+            first = max(0.0, at - EDGE)
+            samples = media.clip(source, first, stop + EDGE, RATE, 2)
+            if samples.shape[1] > RATE // 2:
+                voice = _to_16k(process(samples))
+                for part in get_speech_timestamps(voice, options):
+                    a, b = max(at, first + part["start"] / 16000), min(stop, first + part["end"] / 16000)
+                    if b - a >= 0.3:
+                        found.append((round(a, 3), round(b, 3), voice[int((a - first) * 16000):int((b - first) * 16000)]))
+            before, done, at = done, done + stop - at, stop
+            if int(10 * done / total) > int(10 * before / total):
+                log.info("Đang tìm lời bị nhạc và tiếng động che %s%%", int(100 * done / total))
+    return found
+
+
+def _to_16k(sound):
+    import numpy
+
+    # Lấy trung bình quanh từng điểm để lọc bớt tần số cao; chỉ dùng để dò chỗ có tiếng nói.
+    smooth = numpy.convolve(sound, numpy.ones(3, numpy.float32) / 3, "same")
+    count = int(len(sound) * 16000 / RATE)
+    return numpy.interp(numpy.arange(count) * (RATE / 16000), numpy.arange(len(sound)), smooth).astype(numpy.float32)
+
+
 def background(source: Path, out: Path) -> Path:
     """Ghi phần nhạc và tiếng động (đã bỏ giọng nói) ra WAV 44,1 kHz, giữ đúng độ dài."""
     partial = out.with_name("background.part.wav")

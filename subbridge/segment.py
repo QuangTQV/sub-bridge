@@ -61,7 +61,7 @@ def rejoin(words: list) -> list:
     Dời chúng về ngay trước phần còn lại của câu, nếu không sẽ có phụ đề cụt hiện quá sớm."""
     out = [list(w) for w in words]
     for i in range(1, len(out)):
-        if not sentence_end(out[i - 1][0]) or out[i][1] - out[i - 1][2] > 0.1:
+        if not sentence_end(out[i - 1][0]) or out[i][1] - out[i - 1][2] > 0.5:
             continue
         for last in range(i, min(i + 2, len(out) - 1)):
             if out[last][0].strip()[-1:] in tuple(ENDS + SOFT):

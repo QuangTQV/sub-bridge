@@ -6,6 +6,7 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
+TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")  # dạng ảnh (PGS, VobSub) không lấy ra chữ được
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -27,8 +28,30 @@ def probe(path: Path) -> dict:
     width, height = (int(size.group(1)), int(size.group(2))) if size else (0, 0)
     if re.search(r"rotation of -?90", info):
         width, height = height, width
+    subs = [{"stream": int(n), "language": lang or "", "text": codec in TEXT_SUBS}
+            for n, lang, codec in re.findall(r"Stream #0:(\d+)(?:\[\w+\])?(?:\((\w+)\))?: Subtitle: (\w+)", info)]
     return {"duration": int(h) * 3600 + int(m) * 60 + float(s), "width": width, "height": height,
-            "audio": "Audio:" in info}
+            "audio": "Audio:" in info, "subs": subs}
+
+
+def extract_subtitle(source: Path, stream: int, out: Path) -> Path:
+    """Lấy một phụ đề chữ có sẵn trong file ra SRT."""
+    done = _run(["-i", source, "-map", f"0:{stream}", "-c:s", "srt", out])
+    if done.returncode:
+        raise RuntimeError("Không lấy được phụ đề có sẵn: " + done.stderr.strip()[-300:])
+    return out
+
+
+def attach(source: Path, srt: Path, language: str, out: Path) -> Path:
+    """Đóng phụ đề thành luồng bật tắt được trong MKV. Không nén lại nên nhanh và giữ nguyên chất lượng."""
+    own = ["-map", "1:0", "-c", "copy", "-c:s", "srt", "-metadata:s:s:0", f"language={language}",
+           "-metadata:s:s:0", f"title=SubBridge {language}", "-disposition:s", "0", "-disposition:s:0", "default"]
+    # Giữ cả phụ đề và phông có sẵn; phụ đề dạng ảnh không đổi sang chữ được thì bỏ chúng.
+    for old in (["-map", "0:s?", "-map", "0:t?"], []):
+        done = _run(["-i", source, "-i", srt, "-map", "0:v?", "-map", "0:a?", *own[:2], *old, *own[2:], out])
+        if not done.returncode:
+            return out
+    raise RuntimeError("Không đóng được phụ đề vào video: " + done.stderr.strip()[-300:])
 
 
 def extract_audio(source: Path, out: Path, rate: int = 16000, channels: int = 1) -> Path:
@@ -54,6 +77,18 @@ def decode(path: Path, rate: int, effect: str = "") -> bytes:
     if done.returncode:
         raise RuntimeError("Không đọc được file tiếng: " + done.stderr.decode("utf-8", "replace").strip()[-300:])
     return done.stdout
+
+
+def clip(source: Path, start: float, end: float, rate: int, channels: int):
+    """Một đoạn tiếng, mảng (channels, n) từ -1 đến 1."""
+    import numpy
+
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}",
+                           "-t", f"{end - start:.3f}", "-i", str(source), "-vn", "-ac", str(channels), "-ar", str(rate),
+                           "-f", "s16le", "-"], capture_output=True, creationflags=QUIET)
+    if done.returncode:
+        raise RuntimeError("Không đọc được tiếng của file: " + done.stderr.decode("utf-8", "replace").strip()[-300:])
+    return numpy.ascontiguousarray(numpy.frombuffer(done.stdout, numpy.int16).reshape(-1, channels).T, numpy.float32) / 32768
 
 
 def pitch(source: Path, out: Path, factor: float) -> Path:

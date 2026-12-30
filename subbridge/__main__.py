@@ -3,7 +3,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import config, pipeline
+from . import config, fetch, pipeline
 
 
 def main() -> None:
@@ -14,8 +14,8 @@ def main() -> None:
     logging.getLogger("subbridge").setLevel(logging.INFO)
     parser = argparse.ArgumentParser(prog="subbridge", description="Tạo và dịch phụ đề")
     sub = parser.add_subparsers(dest="command", required=True)
-    make = sub.add_parser("make", help="tạo phụ đề cho video, âm thanh, hoặc dịch file .srt/.vtt")
-    make.add_argument("files", nargs="+")
+    make = sub.add_parser("make", help="tạo phụ đề cho video, âm thanh, link, hoặc dịch file .srt/.vtt")
+    make.add_argument("files", nargs="+", help="file hoặc link video; nhiều cái thì làm lần lượt")
     make.add_argument("--to", default="", help="ngôn ngữ cần dịch sang: vi, en, ja, 'Brazilian Portuguese'...")
     make.add_argument("--from", dest="source_language", default="", help="mã ngôn ngữ gốc; bỏ trống để tự nhận")
     make.add_argument("--style", default="natural", help="natural, engaging, formal hoặc mô tả văn phong")
@@ -30,6 +30,9 @@ def main() -> None:
     make.add_argument("--music", action="store_true", help="tách giọng khỏi nhạc trước khi nghe; dùng khi nhạc to làm mất chữ")
     make.add_argument("--vision", action="store_true", help="cho AI xem hình những câu khó hiểu nếu chỉ đọc chữ (gửi ảnh chụp từ video tới nguồn AI)")
     make.add_argument("--dub", choices=["over", "replace"], default="", help="lồng tiếng bản dịch: over = thuyết minh, tiếng gốc nhỏ lại; replace = bỏ giọng gốc, giữ nhạc")
+    make.add_argument("--embedded", nargs="?", const="auto", default="", metavar="TIẾNG",
+                      help="dùng phụ đề có sẵn trong file thay vì nghe, ví dụ --embedded eng")
+    make.add_argument("--soft", action="store_true", help="xuất thêm MKV có phụ đề bật tắt được (nhanh, không nén lại)")
     score = sub.add_parser("eval", help="chấm phụ đề máy làm so với phụ đề chuẩn")
     score.add_argument("made", help="phụ đề cần chấm (.srt, .vtt)")
     score.add_argument("reference", help="phụ đề chuẩn do người làm, cùng ngôn ngữ")
@@ -54,15 +57,20 @@ def main() -> None:
     for name in args.files:
         source = Path(name)
         try:
+            if fetch.is_link(name):
+                source = fetch.download(name)
             result = pipeline.make(source, args.to, args.source_language, args.style, args.note, args.bilingual,
                                    args.fix, args.look, args.burn,
-                                   args.num_speakers or (-1 if args.speakers else 0), args.review, args.music, args.vision, args.dub)
+                                   args.num_speakers or (-1 if args.speakers else 0), args.review, args.music, args.vision, args.dub,
+                                   args.embedded, args.soft)
         except (RuntimeError, OSError, ValueError) as error:
             print(f"{source.name}: {error}", file=sys.stderr)
             failed += 1
             continue
         print(f"{source.name} (ngôn ngữ gốc: {result['language']})")
-        for path in pipeline.copy_next_to(source, result["files"]):
+        # Video tải từ link nằm trong thư mục dữ liệu, kết quả để ở chỗ đang đứng cho dễ tìm.
+        beside = Path.cwd() / source.name if fetch.is_link(name) else source
+        for path in pipeline.copy_next_to(beside, result["files"]):
             print("  ", path)
         if result["doubts"]:
             print(f"   {result['doubts']} dòng đáng ngờ, nên nghe lại trên giao diện web")

@@ -38,23 +38,25 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - **Theo được video dài:** AI đọc lần lượt cả video, chia lô ở khoảng lặng và ghi thêm tên riêng gặp trong lúc dịch.
 - **Nhìn hình khi cần** (tùy chọn): những câu như "cái này" được dịch kèm ảnh chụp từ video.
 - **Lồng tiếng:** thuyết minh trên nền tiếng gốc, hoặc thay giọng gốc và giữ nhạc. Mỗi người nói một giọng.
-- **Tự nghe lại chỗ bị sót:** nơi có tiếng nói mà máy không ra chữ, thường là câu nói nhỏ, được nghe lại riêng.
+- **Tìm lời bị che:** câu nói nhỏ, hoặc lời thoại nằm dưới nhạc và tiếng nổ, được dò ra và nghe lại riêng.
 - **Chỉ ra dòng đáng ngờ:** đánh dấu chỗ máy nghe không chắc hoặc có thể tự bịa, để bạn không phải soát cả phim.
 - **Dễ đọc:** ngắt dòng theo câu và theo nghĩa, hỗ trợ cả tiếng Nhật, Trung, Thái; rút gọn những dòng người xem đọc không kịp.
 - **Sửa trên trình duyệt:** xem thử cùng video và sửa từng dòng. Dòng đã sửa tay được giữ nguyên khi dịch lại.
-- **Nhiều kiểu đầu ra:** SRT, VTT, song ngữ, hoặc gắn vào video với bốn kiểu chữ.
-- **Dịch phụ đề có sẵn:** nhận cả file `.srt` và `.vtt`.
+- **Nhiều kiểu đầu ra:** SRT, VTT, song ngữ, MKV có phụ đề bật tắt được, hoặc gắn thẳng vào hình với bốn kiểu chữ.
+- **Nhiều kiểu đầu vào:** file video, âm thanh, link video, `.srt`, `.vtt`, hoặc phụ đề có sẵn bên trong file MKV, MP4.
+- **Làm tiếp khi đứt giữa chừng:** phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
 - **Không bắt buộc có API key:** dùng được Claude Code đã đăng nhập.
 
 ## Cách hoạt động
 
 ```mermaid
 flowchart LR
-    A[Video / âm thanh] --> B[Nhận diện lời nói]
-    B --> C[Người nói<br/>tùy chọn]
+    A[Video / âm thanh / link] --> B[Nhận diện lời nói]
+    B --> R[Tìm lời bị che<br/>nghe lại, đối chứng]
+    R --> C[Người nói<br/>tùy chọn]
     C --> D[Ngắt dòng]
     D --> E[Lập hồ sơ:<br/>xưng hô, thuật ngữ]
-    S[File .srt / .vtt] --> E
+    S[Phụ đề có sẵn] --> E
     E --> F[Dịch, rút gọn]
     F --> G[Bạn xem và sửa]
     G -->|sửa hồ sơ, dịch lại| F
@@ -69,6 +71,7 @@ flowchart LR
 - Python 3.11 trở lên. Không cần cài ffmpeg riêng.
 - Khoảng 1,6 GB để tải model nhận diện ở lần chạy đầu.
 - Một nguồn AI nếu muốn dịch, xem [Cấu hình](#cấu-hình).
+- Node.js hoặc Deno nếu muốn tải video từ link YouTube.
 
 **Windows (PowerShell)**
 
@@ -99,7 +102,7 @@ Các lệnh bên dưới giả định môi trường ảo `.venv` đã được
 python -m subbridge web
 ```
 
-1. Mở http://127.0.0.1:8766, chọn file và ngôn ngữ đích. Để trống ngôn ngữ đích nếu chỉ cần phụ đề tiếng gốc.
+1. Mở http://127.0.0.1:8766, chọn file (hoặc dán link) và ngôn ngữ đích. Để trống ngôn ngữ đích nếu chỉ cần phụ đề tiếng gốc.
 2. Khi xử lý xong, xem thử và sửa từng dòng.
 3. Nếu xưng hô hoặc tên riêng chưa đúng, mở **Tên, xưng hô và thuật ngữ**, sửa rồi bấm **Dịch lại theo hồ sơ này**.
 4. Tải phụ đề, gắn vào video hoặc bấm **Lồng tiếng**.
@@ -126,6 +129,12 @@ python -m subbridge make phim.mp4 --to vi --speakers --dub over
 
 # Dịch phụ đề có sẵn
 python -m subbridge make sub.srt --to fr
+
+# Dùng phụ đề tiếng Anh nằm trong file MKV, xuất MKV có thêm phụ đề tiếng Việt
+python -m subbridge make phim.mkv --embedded eng --to vi --soft
+
+# Từ link; kết quả nằm ở thư mục đang đứng
+python -m subbridge make "https://..." --to vi
 ```
 
 Kết quả nằm cạnh file gốc. Chạy lại cùng một file sẽ dùng lại phần đã làm.
@@ -144,8 +153,12 @@ Kết quả nằm cạnh file gốc. Chạy lại cùng một file sẽ dùng l�
 | `--music` | Tách giọng khỏi nhạc trước khi nghe |
 | `--vision` | AI xem hình những câu khó hiểu nếu chỉ đọc chữ (tối đa 6 câu mỗi lô 40 dòng) |
 | `--dub` | Lồng tiếng: `over` (thuyết minh) hoặc `replace` (thay giọng gốc) |
+| `--embedded` | Dùng phụ đề dạng chữ có sẵn trong file thay vì nghe; ghi thêm mã tiếng nếu có nhiều, ví dụ `--embedded eng` |
+| `--soft` | Xuất thêm MKV có phụ đề bật tắt được, không nén lại hình |
 | `--burn` | Xuất thêm video đã gắn phụ đề |
 | `--look` | Kiểu chữ khi gắn: `clean` (mặc định), `bold`, `box`, `karaoke` (sáng từng chữ, cho tiếng gốc) |
+
+Chỉ tải từ link những video bạn được phép tải.
 
 ## Lồng tiếng
 
@@ -193,13 +206,24 @@ Mọi thiết lập nằm trong `.env`, tạo từ [.env.example](.env.example).
 | `PUNCTUATE` | `1` | AI chèn dấu câu máy nghe bỏ sót và chọn chỗ ngắt câu dài; `0` để tắt |
 | `DUB_ENGINE` | `edge` | Nguồn giọng đọc: `edge`, `openai`, hoặc `piper` (chạy trên máy) |
 | `DUB_VOICE` | trống | Giọng mặc định; với `piper` là đường dẫn file `.onnx` |
+| `RESCUE` | `1` | Tìm lời bị nhạc và tiếng động che; `0` để tắt cho nhanh |
 | `FONT` | `Segoe UI` | Font khi gắn phụ đề vào video |
 
 ## Xử lý video khó
 
-**Nhiều người nói.** Dùng `--speakers`, thêm `--num-speakers` nếu biết số người. Tính năng này chạy trên máy và tải thêm khoảng 47 MB ở lần đầu. Nhãn người nói là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm.
+**Nhiều người nói.** Dùng `--speakers`, thêm `--num-speakers` nếu biết số người. Tính năng này chạy trên máy và tải thêm khoảng 47 MB ở lần đầu. Nhãn người nói là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm. Với phim, một người thường bị tách thành nhiều nhãn; AI gom lại trong hồ sơ, ví dụ `S2, S4; có thể S8`, và bạn sửa được.
 
-**Nhạc nền to.** Hãy chạy bình thường trước, chỉ bật `--music` khi thấy mất chữ, vì tách giọng có lúc làm kết quả kém đi. Tỉ lệ sai đo trên hai đoạn 25 giây, nhạc to ngang giọng, so với bản máy nghe từ tiếng sạch:
+**Phim có nhạc và tiếng động.** SubBridge tự xử lý: ở những khoảng ồn mà chưa ra chữ, nó tách giọng để tìm chỗ có người nói, nghe lại chỗ đó hai lần (bản gốc và bản đã tách) và chỉ nhận khi hai lần giống nhau. Đo trên cả phim [Tears of Steel](https://mango.blender.org) (12 phút, nhiều cảnh bắn nhau) so với phụ đề tiếng Anh chính thức:
+
+| | Trước | Có tìm lời bị che |
+| --- | --- | --- |
+| Sai chữ | 41,0% | 27,3% |
+| Phụ đề bắt đầu đúng lúc (±0,5 giây) | 40,8% | 57,9% |
+| Số phụ đề (bản chính thức có 76) | 52 | 68 |
+
+Phần còn sai gồm cả tiếng hét, cách viết khác nhau (Tom và Thom, ten và 10) và lời radio mà bản chính thức không ghi. Phim này mất khoảng 8 phút để nghe trên CPU 8 luồng. Video ít tiếng ồn hầu như không chậm thêm. Tắt bằng `RESCUE=0`.
+
+**Nhạc to ngang giọng suốt video.** Khi vẫn thấy mất chữ, thử `--music` để nghe thẳng bản đã tách giọng. Cách này có lúc làm kết quả kém đi nên không bật sẵn. Tỉ lệ sai đo trên hai đoạn 25 giây, nhạc to ngang giọng, so với bản máy nghe từ tiếng sạch:
 
 | | Không tách | Có tách |
 | --- | --- | --- |
@@ -260,7 +284,10 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | AI xem hình | Đã chạy thật với Claude Code trên một ảnh thử; chưa thử trên phim |
 | Ngắt câu dài theo nghĩa | Đã chạy thật với một câu tiếng Anh |
 | Đọc ngữ cảnh video dài nhiều phần, giọng `openai` và `piper` | Mới qua test tự động hoặc chưa thử |
-| Nhạc có lời, tiếng ồn thực tế, video dài hàng giờ | Chưa thử |
+| Cả phim: nghe, người nói, dịch Anh → Việt, đóng MKV, thuyết minh | Đã chạy thật trên Tears of Steel (12 phút). Máy tách ra 21 giọng cho khoảng 6 nhân vật, AI gom lại trong hồ sơ |
+| Tải từ link | Đã chạy thật với một link file trực tiếp và một video YouTube |
+| Phụ đề có sẵn trong file | Mới qua test tự động với MKV |
+| Nhạc có lời, video dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
 | Linux, macOS, GPU | Chưa thử |
 
@@ -268,7 +295,7 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 
 - Whisper nhận diện gần 100 ngôn ngữ, không phải tất cả, và kém hơn ở ngôn ngữ ít dữ liệu. Nên có người biết ngôn ngữ đó xem lại.
 - Mặc định AI chỉ đọc lời thoại. Có `--vision` thì AI cũng chỉ xem vài ảnh tĩnh, không xem cả video.
-- Dòng không bị đánh dấu đáng ngờ vẫn có thể sai.
+- Dòng không bị đánh dấu đáng ngờ vẫn có thể sai, và lời bị tiếng động che hẳn vẫn có thể bị bỏ sót.
 - Dành cho một người dùng trên máy cá nhân.
 
 ## Phát triển
@@ -288,6 +315,7 @@ python -m pytest -q
 | [dub.py](subbridge/dub.py) | Chọn giọng, tạo giọng đọc, xếp khớp thời gian |
 | [doubt.py](subbridge/doubt.py) | Tìm dòng đáng ngờ |
 | [evaluate.py](subbridge/evaluate.py) | Chấm phụ đề so với bản chuẩn |
+| [fetch.py](subbridge/fetch.py) | Tải video từ link |
 | [llm.py](subbridge/llm.py) | Kết nối các nguồn AI |
 | [subtitles.py](subbridge/subtitles.py) | Đọc và ghi định dạng phụ đề |
 | [media.py](subbridge/media.py) | Xử lý âm thanh, video bằng ffmpeg |
@@ -295,6 +323,6 @@ python -m pytest -q
 
 ## Ghi nhận
 
-SubBridge dùng [faster-whisper](https://github.com/SYSTRAN/faster-whisper) để nhận diện lời nói và [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) để phân biệt người nói, tách giọng, [edge-tts](https://github.com/rany2/edge-tts) để lồng tiếng.
+SubBridge dùng [faster-whisper](https://github.com/SYSTRAN/faster-whisper) để nhận diện lời nói và [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) để phân biệt người nói, tách giọng, [edge-tts](https://github.com/rany2/edge-tts) để lồng tiếng, [yt-dlp](https://github.com/yt-dlp/yt-dlp) để tải từ link.
 
 Một số ý tưởng được tham khảo từ [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans), [VideoLingo](https://github.com/Huanshere/VideoLingo) và [pyvideotrans](https://github.com/jianchang512/pyvideotrans); không chép code. Danh sách đầy đủ ở [REFERENCES.md](REFERENCES.md).

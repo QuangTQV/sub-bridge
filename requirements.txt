@@ -8,3 +8,4 @@ anthropic>=0.80
 pytest>=8
 ctranslate2==4.6.0; sys_platform == "win32"   # bản mới hơn bị sập khi nạp model
 setuptools<81; sys_platform == "win32"
+yt-dlp[default]>=2026.1

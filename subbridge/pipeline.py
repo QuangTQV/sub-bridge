@@ -45,10 +45,25 @@ def tag(language: str) -> str:
     return re.sub(r"[^\w-]+", "-", language.strip().lower()).strip("-")[:30] or "sub"
 
 
+def pick_track(info: dict, wanted: str) -> dict | None:
+    """Phụ đề có sẵn trong file. wanted: "auto" (không có thì thôi) hoặc mã tiếng như vi, eng."""
+    usable = [s for s in info["subs"] if s["text"]]
+    if wanted == "auto":
+        return usable[0] if usable else None
+    short = {"en": "eng", "vi": "vie", "ja": "jpn", "ko": "kor", "zh": "chi", "fr": "fre", "de": "ger", "es": "spa", "ru": "rus",
+             "th": "tha", "pt": "por", "it": "ita", "zho": "chi", "fra": "fre", "deu": "ger"}
+    for sub in usable:
+        if short.get(sub["language"], sub["language"]) == short.get(wanted, wanted):
+            return sub
+    have = ", ".join(s["language"] or "không ghi tiếng" for s in usable) or "không có phụ đề chữ nào"
+    raise RuntimeError(f"File không có sẵn phụ đề '{wanted}' (đang có: {have})")
+
+
 def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
-              music: bool = False) -> tuple[list[dict], str, dict]:
+              music: bool = False, track: str = "") -> tuple[list[dict], str, dict]:
     """(phụ đề gốc, mã ngôn ngữ, thông tin file). File .srt/.vtt thì đọc thẳng.
-    speakers: 0 = không phân biệt, -1 = tự đoán số người, N = đúng N người. music: tách giọng khỏi nhạc trước khi nghe."""
+    speakers: 0 = không phân biệt, -1 = tự đoán số người, N = đúng N người. music: tách giọng khỏi nhạc trước khi nghe.
+    track: dùng phụ đề có sẵn trong file thay vì nghe (xem pick_track)."""
     saved = read_json(folder / "cues.json")
     if source.suffix.lower() in SUBTITLE_FILES:
         if speakers:
@@ -56,13 +71,25 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
         if saved is None:
             saved = {"language": language or "auto", "asked": language, "cues": subtitles.read(source)}
             write_json(folder / "cues.json", saved)
-        return saved["cues"], saved["language"], {"duration": 0, "width": 0, "height": 0, "audio": False}
+        return saved["cues"], saved["language"], {"duration": 0, "width": 0, "height": 0, "audio": False, "subs": []}
 
     info = media.probe(source)
     model = transcribe.model_name(language)
-    wanted = {"model": model, "asked": language, "speakers": speakers, "music": music}
-    if saved and all(saved.get(k, 0) == v for k, v in wanted.items()):
+    found = pick_track(info, track) if track else None
+    if found and speakers:
+        raise RuntimeError("Dùng phụ đề có sẵn thì chưa phân biệt được người nói, hãy bỏ một trong hai")
+    wanted = {"model": model, "asked": language, "speakers": speakers, "music": music, "track": found["stream"] if found else 0}
+    if saved and all((saved.get(k) or 0) == (v or 0) for k, v in wanted.items()):
         return saved["cues"], saved["language"], info
+    if found:
+        log.info("Dùng phụ đề có sẵn trong file (%s)", found["language"] or "không ghi tiếng")
+        cues = subtitles.read(media.extract_subtitle(source, found["stream"], folder / "track.srt"))
+        return _replace_cues(folder, cues, {"language": language or found["language"] or "auto", **wanted}), \
+            language or found["language"] or "auto", info
+    if track:
+        log.info("File không có sẵn phụ đề chữ nên sẽ nghe từ đầu")
+    elif any(s["text"] for s in info["subs"]):
+        log.info("File có sẵn phụ đề, chọn dùng phụ đề có sẵn (--embedded) sẽ nhanh và đúng hơn nghe lại")
     if not info["audio"]:
         raise RuntimeError("File không có tiếng nên không tạo được phụ đề")
     heard = read_json(folder / "heard.json")
@@ -73,8 +100,14 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
         log.info("Đang tách âm thanh")
         (separate.vocals if music else media.extract_audio)(source, audio)
     if heard is None:
-        heard = {**transcribe.transcribe(audio, language, info["duration"]), "model": model, "asked": language, "music": music}
+        asked = {"model": model, "asked": language, "music": music}
+        partial = folder / "heard-part.json"
+        half = read_json(partial, {})
+        heard = {**transcribe.transcribe(audio, language, info["duration"], half["so_far"] if half.get("for") == asked else None,
+                                         lambda so_far: write_json(partial, {"for": asked, "so_far": so_far}),
+                                         None if music or config.get("RESCUE", "1") == "0" else source), **asked}
         write_json(folder / "heard.json", heard)
+        partial.unlink(missing_ok=True)
     if config.get("PUNCTUATE", "1") != "0" and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
         log.info("Lời nghe được thiếu dấu câu, AI đang thêm dấu để ngắt câu đúng chỗ")
         marked = translate.punctuate(heard["words"])
@@ -92,12 +125,15 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
     cues = segment.segment(words)
     if not cues:
         raise RuntimeError("Không nghe thấy lời nói nào trong file")
-    saved = {"language": heard["language"], **wanted, "cues": cues}
+    return _replace_cues(folder, cues, {"language": heard["language"], **wanted}), heard["language"], info
+
+
+def _replace_cues(folder: Path, cues: list[dict], about: dict) -> list[dict]:
     # Phụ đề gốc đổi thì bản dịch và bản sửa cũ không còn khớp.
     for old in [*folder.glob("lines-*.json"), *folder.glob("context*.json"), folder / "fixed.json"]:
         old.unlink(missing_ok=True)
-    write_json(folder / "cues.json", saved)
-    return cues, saved["language"], info
+    write_json(folder / "cues.json", {**about, "cues": cues})
+    return cues
 
 
 PROFILE_FIELDS = {"people": ("name", "label", "role", "address", "voice"), "glossary": ("source", "target")}
@@ -194,9 +230,10 @@ def _eyes(source: Path, info: dict, cues: list[dict]):
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
          bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False, speakers: int = 0,
-         review: bool = False, music: bool = False, vision: bool = False, voice: str = "") -> dict:
+         review: bool = False, music: bool = False, vision: bool = False, voice: str = "", track: str = "", soft: bool = False) -> dict:
     """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc.
-    vision: cho AI xem hình những câu khó hiểu. voice: "over" (thuyết minh) hoặc "replace" (thay hẳn giọng gốc)."""
+    vision: cho AI xem hình những câu khó hiểu. voice: "over" (thuyết minh) hoặc "replace" (thay hẳn giọng gốc).
+    track: "auto" hoặc mã tiếng để dùng phụ đề có sẵn trong file. soft: xuất thêm MKV có phụ đề bật tắt được."""
     if voice and not to:
         raise RuntimeError("Lồng tiếng cần chọn ngôn ngữ đích")
     if voice and Path(source).suffix.lower() in SUBTITLE_FILES:
@@ -206,7 +243,7 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
         raise RuntimeError(f"Không thấy file {source}")
     ident = job_id(source)
     folder = job_dir(ident)
-    cues, language, info = load_cues(source, folder, source_language, speakers, music)
+    cues, language, info = load_cues(source, folder, source_language, speakers, music, track)
     lines = None
     if to:
         lines = _translate(folder, cues, to, style, note, review, _eyes(source, info, cues) if vision else None)
@@ -225,6 +262,8 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
                "bilingual": bilingual, "look": look, "info": info, "files": []}
     write_json(folder / "project.json", project)
     files = export(ident)
+    if soft:
+        files.append(attach(ident))
     if burn:
         files.append(burn_in(ident))
     if voice:
@@ -261,6 +300,22 @@ def export(ident: str) -> list[str]:
     data["files"] = [n for n in outputs if n != "burn.ass"]
     write_json(folder / "project.json", data)
     return [str(folder / n) for n in data["files"]]
+
+
+def attach(ident: str) -> str:
+    """MKV có phụ đề bật tắt được, không nén lại hình."""
+    data, _, _ = project(ident)
+    folder, source = job_dir(ident), Path(data["source"])
+    if not data["info"]["width"] or not source.exists():
+        raise RuntimeError("Cần còn file video gốc để đóng phụ đề vào")
+    log.info("Đang đóng phụ đề vào MKV")
+    language = data["to"] or data["language"]
+    srt = next(f for f in data["files"] if f.endswith(".srt"))
+    out = folder / f"{data['name']}.{tag(language)}.mkv"
+    media.attach(source, folder / srt, tag(language), out)
+    data["files"] = [*[f for f in data["files"] if f != out.name], out.name]
+    write_json(folder / "project.json", data)
+    return str(out)
 
 
 def burn_in(ident: str) -> str:

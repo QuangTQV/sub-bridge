@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -84,15 +85,38 @@ def candidates(target: str, voices: list[dict]) -> list[dict]:
     return found
 
 
+def labels(person: dict) -> tuple[list[str], list[str]]:
+    """(nhãn chắc chắn, nhãn có thể) của một người: máy hay tách một người thành nhiều nhãn, ví dụ "S2, S4; có thể S8"."""
+    sure, _, maybe = str(person.get("label") or "").partition(";")
+    if "có thể" in sure:
+        sure, maybe = "", sure + maybe
+    return re.findall(r"S\d+", sure), re.findall(r"S\d+", maybe)
+
+
+def owners(people: list[dict]) -> dict[str, int]:
+    """{nhãn: thứ tự người trong hồ sơ}"""
+    out: dict[str, int] = {}
+    for kind in (0, 1):
+        for i, person in enumerate(people):
+            for label in labels(person)[kind]:
+                out.setdefault(label, i)
+    return out
+
+
 def cast(who: list, people: list[dict], voices: list[dict], default: str = "") -> dict:
     """Chọn giọng cho từng người nói. Cột 'voice' trong hồ sơ là nam, nữ hoặc tên một giọng cụ thể.
     Trả {nhãn: 'tên giọng@cao độ'}."""
     names = {v["ShortName"] for v in voices}
-    by_label = {p.get("label"): p for p in people if p.get("label")}
+    owner = owners(people)
+    given: dict[int, str] = {}  # một người nhiều nhãn vẫn chỉ một giọng
     used: dict[str, int] = {}
     out = {}
     for label in dict.fromkeys(who):
-        person = by_label.get(label) or (people[0] if len(people) == 1 else {})
+        index = owner.get(label, 0 if len(people) == 1 else None)
+        if index in given:
+            out[label] = given[index]
+            continue
+        person = people[index] if index is not None else {}
         asked = str(person.get("voice") or "").strip()
         if asked in names:
             choice = asked
@@ -104,18 +128,20 @@ def cast(who: list, people: list[dict], voices: list[dict], default: str = "") -
             choice = min(pool, key=lambda n: (used.get(n, 0), pool.index(n)))
         out[label] = f"{choice}@{PITCHES[used.get(choice, 0) % len(PITCHES)]}"
         used[choice] = used.get(choice, 0) + 1
+        if index is not None:
+            given[index] = out[label]
     return out
 
 
 def _edge(text: str, voice: str, path: Path) -> None:
     import edge_tts
 
-    for attempt in range(5):
+    for attempt in range(4):
         try:
             asyncio.run(edge_tts.Communicate(text, voice).save(str(path)))
             return
         except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
-            if attempt == 4:
+            if attempt == 3:
                 raise
             time.sleep(3 * (attempt + 1))
 
@@ -181,17 +207,23 @@ def speech(spoken: list[dict], target: str, people: list[dict], folder: Path) ->
             partial = media.pitch(partial, partial.with_suffix(".pitch.wav"), float(pitch))
         partial.replace(path)
 
-    with ThreadPoolExecutor(1 if engine == "piper" else 4) as pool:
-        jobs = [pool.submit(make, p, u) for p, u in todo.items()]
-        try:
+    # Một câu lỗi không làm hỏng cả lượt: để dành, làm nốt các câu khác rồi quay lại với nhịp chậm hơn.
+    left, total, workers = list(todo.items()), len(todo), 1 if engine == "piper" else 4
+    while left:
+        failed, error = [], None
+        with ThreadPoolExecutor(workers) as pool:
+            jobs = {pool.submit(make, p, u): (p, u) for p, u in left}
             for n, job in enumerate(as_completed(jobs), 1):
-                job.result()
+                try:
+                    job.result()
+                except Exception as problem:
+                    failed.append(jobs[job])
+                    error = problem
                 if n % 10 == 0 or n == len(jobs):
-                    log.info("Đang tạo giọng đọc %s/%s câu", n, len(jobs))
-        except Exception as error:
-            for job in jobs:
-                job.cancel()
+                    log.info("Đang tạo giọng đọc %s/%s câu", total - len(left) + n - len(failed), total)
+        if len(failed) == len(left):  # cả lượt không được câu nào thì lỗi thật, không phải chập chờn
             raise RuntimeError(f"Tạo giọng đọc lỗi ({type(error).__name__}), chạy lại sẽ làm tiếp phần còn thiếu") from error
+        left, workers = failed, 1
     return paths
 
 

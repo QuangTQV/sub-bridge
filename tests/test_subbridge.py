@@ -89,7 +89,7 @@ def test_video_to_burned_translation_and_edit(tmp_path, monkeypatch):
                 "-pix_fmt", "yuv420p", video])
     calls = []
 
-    def heard(audio, language, duration):
+    def heard(audio, language, duration, *_):
         calls.append(audio)
         assert len(transcribe.load_wav(audio)) > 16000
         return {"language": "en", "words": words([" Hello", " world."])}
@@ -477,3 +477,148 @@ def test_silent_dropouts_are_found():
     assert transcribe.holes([(0, 10), (20, 23), (30, 31)], said) == [(2, 9), (20, 23)]
     assert transcribe.holes([(0, 9)], [[" kéo", 0, 9]]) == [(1.2, 9)]  # từ bị kéo dài để phủ câu bị bỏ sót
     assert transcribe.holes([(0, 3.5)], said) == [] and transcribe.holes([], said) == []
+
+
+def test_long_audio_is_heard_in_parts_and_resumes(tmp_path, monkeypatch):
+    import wave
+
+    monkeypatch.setattr(transcribe, "PART", 10)
+    rate = transcribe.RATE
+    sound = (numpy.random.default_rng(1).normal(0, .2, 32 * rate).clip(-1, 1) * 32767).astype(numpy.int16)
+    sound[int(10.2 * rate):int(11 * rate)] = 0  # chỗ yên gần mốc 10 giây
+    path = tmp_path / "a.wav"
+    with wave.open(str(path), "wb") as handle:
+        handle.setparams((1, 2, rate, 0, "NONE", ""))
+        handle.writeframes(sound.tobytes())
+    pieces = transcribe.parts(path)
+    assert 10.2 < pieces[0][1] < 11 and pieces[-1][1] == 32 and all(a[1] == b[0] for a, b in zip(pieces, pieces[1:]))
+
+    known, kept = [], []
+
+    def hear(model, part, language, offset, total):
+        known.append(language)
+        if len(known) == 3:
+            raise RuntimeError("mất điện")
+        return ([], "la") if offset == 0 else ([[" hi", 1.0, 1.5, None, .9]], "en")  # đoạn đầu chỉ có nhạc, đoán sai tiếng
+
+    monkeypatch.setattr(transcribe, "_hear", hear)
+    monkeypatch.setattr("faster_whisper.WhisperModel", lambda *a, **k: None)
+    with pytest.raises(RuntimeError):
+        transcribe.transcribe(path, keep=kept.append)
+    out = transcribe.transcribe(path, saved=kept[-1])
+    assert known == ["", "", "en", "en"] and out["language"] == "en"
+    assert [w[1] for w in out["words"]] == [round(p[0] + 1, 3) for p in pieces[1:]]
+
+
+def test_embedded_and_soft_subtitles(tmp_path, monkeypatch):
+    video, sub, movie = tmp_path / "v.mp4", tmp_path / "s.srt", tmp_path / "phim.mkv"
+    media._run(["-f", "lavfi", "-i", "color=c=black:s=320x180", "-f", "lavfi", "-i", "sine", "-t", "3", "-pix_fmt", "yuv420p", video])
+    sub.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello there\n", encoding="utf-8")
+    media.attach(video, sub, "eng", movie)
+    assert [(s["language"], s["text"]) for s in media.probe(movie)["subs"]] == [("eng", True)]
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: pytest.fail("không được nghe lại"))
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    result = pipeline.make(movie, "vi", track="en", soft=True)
+    made = media.probe(Path(result["files"][-1]))
+    assert [s["language"] for s in made["subs"]] == ["vi", "eng"] and result["language"] == "eng"
+    assert "T:Hello there" in Path(result["files"][0]).read_text(encoding="utf-8")
+    with pytest.raises(RuntimeError, match="đang có: eng"):
+        pipeline.make(movie, "vi", track="ja")
+    assert pipeline.pick_track({"subs": [{"stream": 2, "language": "eng", "text": False}]}, "auto") is None
+
+
+def test_links_are_checked_and_reused(monkeypatch):
+    from subbridge import fetch
+
+    with pytest.raises(RuntimeError):
+        fetch.download("file:///C:/secret.txt")
+    opened = []
+
+    class Loader:
+        def __init__(self, options):
+            self.folder = Path(options["outtmpl"]).parent
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url):
+            opened.append(url)
+            self.folder.mkdir(parents=True, exist_ok=True)
+            (self.folder / "phim.mp4").write_bytes(b"x")
+            return {"requested_downloads": [{"filepath": str(self.folder / "phim.mp4")}]}
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", Loader)
+    first = fetch.download("https://example.test/v")
+    assert fetch.download("https://example.test/v") == first and len(opened) == 1 and first.name == "phim.mp4"
+
+
+def test_buried_speech_is_put_back_where_it_was_said(monkeypatch):
+    from types import SimpleNamespace as N
+
+    rate = transcribe.RATE
+    rng = numpy.random.default_rng(1)
+    sound = numpy.zeros(40 * rate, numpy.float32)
+    sound[:20 * rate] = rng.normal(0, .1, 20 * rate)  # ồn 20 giây đầu, sau đó im lặng
+    words = [[" Hi.", 1.0, 1.5, None, .9]]
+    assert transcribe.noisy(sound, words) == [(1.5, 40.0)] and transcribe.noisy(sound * 0, words) == []
+
+    def hear(audio, **options):
+        assert options["vad_filter"] is False and len(audio) == int((1 + 2 + 1 + 3 * transcribe.GLUE) * rate)
+        said = [(" Hi", .2, .6, .9), (" Come", 1.7, 2.2, .9), (" on.", 2.2, 2.6, .8), (" hmm", 4.7, 5.0, .1)]
+        return [N(words=[N(word=w, start=a, end=b, probability=p) for w, a, b, p in said])], N(language="en")
+
+    out, language = transcribe._listen(N(transcribe=hear), sound, [(1, 2), (10, 12), (15, 16)], words, "", "la")
+    # Trùng chữ đã có và chữ đoán bừa thì bỏ; "Come" bị kéo lùi vào quãng lặng được trả về đúng khoảng của nó.
+    assert out == [words[0], [" Come", 10, 10.4, None, .9], [" on.", 10.4, 10.8, None, .8]] and language == "en"
+
+
+def test_noise_is_searched_for_voices_in_the_original_file(tmp_path, monkeypatch):
+    source = tmp_path / "a.wav"
+    media._run(["-f", "lavfi", "-i", "sine", "-t", "50", source])
+    seen = []
+    monkeypatch.setattr(separate, "_engine", lambda: lambda s: seen.append(s.shape) or s.mean(axis=0))
+    monkeypatch.setattr("faster_whisper.vad.get_speech_timestamps", lambda sound, options: [{"start": 32000, "end": 48000}])
+    found = separate.spoken(source, [(5, 45)])
+    assert [f[:2] for f in found] == [(6, 7), (36, 37)] and all(len(f[2]) == 16000 for f in found)  # mốc giờ tính trong file gốc, không phải trong đoạn cắt
+    assert [round(s[1] / separate.RATE) for s in seen] == [32, 12]
+
+
+def test_invented_lines_are_dropped_when_the_two_listenings_disagree(monkeypatch):
+    from types import SimpleNamespace as N
+
+    word = lambda t, a: [t, a, a + .3, None, .9]
+    heard = [{0: [word(" Come", 1), word(" on", 1.3)], 1: [word(" Please", 5), word(" subscribe", 5.3)]}, {0: [word("come", 1)]}]
+    monkeypatch.setattr(transcribe, "_packed", lambda *a: (heard.pop(0), N(language="en")))
+    silence = numpy.zeros(16000 * 8, numpy.float32)
+    out, _ = transcribe._listen(None, silence, [(1, 2), (5, 6)], [], "en", "en", [silence[:16000]] * 2)
+    assert [w[0] for w in out] == [" Come", " on"]
+
+
+def test_one_person_with_many_labels_keeps_one_voice():
+    people = [{"name": "Tom", "label": "S2, S4; có thể lẫn ở S8", "voice": "nam"}, {"name": "Celia", "label": "S3, S8", "voice": "nữ"},
+              {"name": "Barley", "label": "có thể là S7", "voice": "nam"}]
+    voices = [{"ShortName": "m", "Gender": "Male"}, {"ShortName": "f", "Gender": "Female"}]
+    got = dub.cast(["S2", "S3", "S4", "S7", "S8"], people, voices)
+    assert got["S2"] == got["S4"] == "m@1" and got["S3"] == got["S8"] == "f@1" and got["S7"].startswith("m@") and got["S7"] != got["S2"]
+
+
+def test_flaky_voice_service_is_retried_without_losing_the_rest(tmp_path, monkeypatch):
+    asked = []
+
+    def flaky(text, voice, path):
+        asked.append(text)
+        if text == "hai" and asked.count("hai") < 3 or text == "hỏng":
+            raise ConnectionError
+        path.write_bytes(b"x" * 200)
+
+    monkeypatch.setitem(dub.ENGINES, "edge", flaky)
+    monkeypatch.setattr(dub, "_voices_for", lambda target, who, people: ("edge", {None: "v@1"}))
+    say = lambda *texts: [{"text": t, "who": None} for t in texts]
+    with pytest.raises(RuntimeError):
+        dub.speech(say("một", "hai", "ba"), "vi", [], tmp_path)  # lượt hai chỉ còn một câu mà vẫn lỗi thì báo
+    assert all(p.exists() for p in dub.speech(say("một", "hai", "ba"), "vi", [], tmp_path)) and asked.count("một") == 1
+    with pytest.raises(RuntimeError, match="ConnectionError"):
+        dub.speech(say("hỏng"), "vi", [], tmp_path)

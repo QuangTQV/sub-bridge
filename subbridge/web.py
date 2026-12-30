@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config, doubt, pipeline, translate
+from . import config, doubt, dub, fetch, pipeline, translate
 
 log = logging.getLogger("subbridge.web")
 TOKEN = secrets.token_urlsafe(16)  # chặn trang web khác gửi lệnh hộ
@@ -27,7 +27,7 @@ label{margin-right:14px;white-space:nowrap}details{margin:12px 0}td input,td tex
 
 HOME = """<h1>SubBridge</h1>
 <form id="new">
-<p><input type="file" name="file" accept="video/*,audio/*,.mkv,.srt,.vtt" required></p>
+<p><input type="file" name="file" accept="video/*,audio/*,.mkv,.srt,.vtt"> hoặc <input name="link" type="url" placeholder="dán link video bạn được phép tải" size="34"></p>
 <p><label>Dịch sang <input name="to" list="langs" placeholder="để trống = giữ tiếng gốc" size="28"></label>
 <label>Tiếng gốc <input name="source" placeholder="tự nhận" size="8"></label></p>
 <datalist id="langs"><option value="vi"><option value="en"><option value="ja"><option value="ko"><option value="zh-CN">
@@ -38,12 +38,14 @@ HOME = """<h1>SubBridge</h1>
 <p><label><input type="checkbox" name="speakers"> Phân biệt người nói</label>
 <label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
 <label><input type="checkbox" name="review"> AI soát lại bản dịch</label></p>
+<p><label><input type="checkbox" name="track"> Dùng phụ đề có sẵn trong file nếu có (nhanh hơn, không nghe lại)</label></p>
 <p><label><input type="checkbox" name="music"> Nhạc to, tách giọng trước khi nghe (chậm hơn, chỉ bật khi thấy mất chữ)</label></p>
 <p><label><input type="checkbox" name="vision"> Cho AI xem hình những câu khó hiểu (gửi vài ảnh chụp từ video tới nguồn AI)</label></p>
 <p><label>Lồng tiếng <select name="dub"><option value="">Không</option><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option><option value="replace">Thay giọng gốc, giữ nhạc (chậm hơn)</option></select></label></p>
 <p><label><input type="checkbox" name="bilingual"> Song ngữ</label>
 <label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
-<label><input type="checkbox" name="burn"> Gắn vào video</label></p>
+<label><input type="checkbox" name="burn"> Gắn vào video</label>
+<label><input type="checkbox" name="soft"> MKV bật tắt được phụ đề</label></p>
 <p><button id="go">Tạo phụ đề</button></p></form>"""
 
 SCRIPT = """<script>
@@ -67,18 +69,19 @@ async function send(url, body) {
 const form = document.getElementById("new");
 if (form) form.onsubmit = e => {
   e.preventDefault();
-  const f = form.file.files[0];
-  const q = new URLSearchParams({name: f.name, to: form.to.value, source: form.source.value, style: form.style.value,
+  const f = form.file.files[0], link = f ? "" : form.link.value.trim();
+  if (!f && !link) { state.textContent = "Hãy chọn file hoặc dán link."; return; }
+  const q = new URLSearchParams({name: f ? f.name : "", link, to: form.to.value, source: form.source.value, style: form.style.value,
     look: form.look.value, note: form.note.value, dub: form.dub.value});
   if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
-  for (const k of ["bilingual", "fix", "burn", "review", "music", "vision"]) if (form[k].checked) q.set(k, "1");
+  for (const k of ["bilingual", "fix", "burn", "review", "music", "vision", "track", "soft"]) if (form[k].checked) q.set(k, "1");
   const x = new XMLHttpRequest();
   x.open("POST", "/create?" + q);
   x.setRequestHeader("X-Token", token);
   x.upload.onprogress = p => state.textContent = "Đang tải lên " + Math.round(100 * p.loaded / p.total) + "%";
   x.onload = () => { if (x.status === 202) { seen = true; poll(); } else state.textContent = "Lỗi: " + decodeURIComponent(x.responseText); };
   x.onerror = () => state.textContent = "Lỗi: mất kết nối tới máy chủ";
-  x.send(f);
+  x.send(f || null);
 };
 const save = document.getElementById("save");
 if (save) {
@@ -112,6 +115,8 @@ if (again) {
 }
 const burn = document.getElementById("burn");
 if (burn) burn.onclick = async () => { if (await send("/burn/" + burn.dataset.job)) { seen = true; poll(); } };
+const soft = document.getElementById("soft");
+if (soft) soft.onclick = async () => { if (await send("/soft/" + soft.dataset.job)) { seen = true; poll(); } };
 const dub = document.getElementById("dub");
 if (dub) dub.onclick = async () => {
   if (document.querySelector("textarea[data-i].dirty")) { state.textContent = "Hãy bấm Lưu chỉnh sửa trước khi lồng tiếng."; return; }
@@ -213,14 +218,15 @@ def job_page(ident: str) -> bytes:
     if data["to"]:
         context = pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))
         profile = profile_form(ident, context)
-        names = {p["label"]: p["name"] for p in context["people"] if p["label"] and p["name"]}
+        names = {label: context["people"][i]["name"] for label, i in dub.owners(context["people"]).items() if context["people"][i]["name"]}
     rows = "".join(
         f'<tr data-row class="{"long " if i in hard else ""}{"doubt" if i in odd else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(names.get(c.get("speaker"), c.get("speaker", "")))}'
         + (f'<br><span class="why">{escape(odd[i])}</span>' if i in odd else "") + "</td>"
         + (f"<td>{escape(c['text'])}</td>" if lines else "")
         + f'<td><textarea rows="2" data-i="{i}">{escape(lines[i] if lines else c["text"])}</textarea></td></tr>'
         for i, c in enumerate(cues))
-    burn = f' <button class="job" id="burn" data-job="{ident}">Gắn vào video</button>' if data["info"]["width"] else ""
+    burn = (f' <button class="job" id="burn" data-job="{ident}">Gắn vào video</button>'
+            f' <button class="job" id="soft" data-job="{ident}">MKV bật tắt được phụ đề</button>') if data["info"]["width"] else ""
     if lines and data["info"]["audio"]:
         burn += (f' <select id="dub-voice"><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option>'
                  f'<option value="replace">Thay giọng gốc, giữ nhạc</option></select> '
@@ -335,12 +341,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._reply(409, "Đang làm việc khác, chờ xong đã")
                 start(lambda: (pipeline.retranslate(parts[1], profile, review), parts[1])[1])
                 return self._reply(202, "Đang dịch lại")
-            if len(parts) == 2 and parts[0] == "burn":
+            if len(parts) == 2 and parts[0] in ("burn", "soft"):
                 self._drain(length)
                 name = pipeline.project(parts[1])[0]["name"]
                 if not claim(name):
                     return self._reply(409, "Đang làm việc khác, chờ xong đã")
-                start(lambda: (pipeline.burn_in(parts[1]), parts[1])[1])
+                work = pipeline.burn_in if parts[0] == "burn" else pipeline.attach
+                start(lambda: (work(parts[1]), parts[1])[1])
                 return self._reply(202, "Đang gắn")
             if len(parts) == 2 and parts[0] == "dub":
                 self._drain(length)
@@ -358,6 +365,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _create(self, query: str, length: int) -> None:
         options = {k: v[0] for k, v in parse_qs(query).items()}
+        link = options.get("link", "").strip()
+        if link:
+            self._drain(length)
+            if not fetch.is_link(link):
+                return self._reply(400, "Link phải bắt đầu bằng http:// hoặc https://")
+            if not claim(link[:80]):
+                return self._reply(409, "Đang làm việc khác, chờ xong đã")
+            return self._begin(options, lambda: fetch.download(link))
         name = Path(options.get("name", "").replace("\\", "/")).name
         safe = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip(". ")[-120:]
         if not safe or length <= 0:
@@ -384,18 +399,21 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             STATE.update(running=False, error=str(error))
             return self._reply(400, str(error))
+        self._begin(options, lambda: source)
 
+    def _begin(self, options: dict, locate) -> None:
         try:
             speakers = max(-1, min(20, int(options.get("speakers", 0))))
         except ValueError:
             speakers = -1
 
         def work():
-            return pipeline.make(source, options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
+            return pipeline.make(locate(), options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
                                  options.get("style", "natural"), options.get("note", "")[:4000],
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
                                  bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")),
-                                 bool(options.get("vision")), options.get("dub", ""))["id"]
+                                 bool(options.get("vision")), options.get("dub", ""),
+                                 "auto" if options.get("track") else "", bool(options.get("soft")))["id"]
 
         start(work)
         self._reply(202, "Đã nhận")

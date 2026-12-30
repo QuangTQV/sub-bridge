@@ -63,7 +63,7 @@ def analyze(cues: list[dict], target: str, note: str = "") -> dict:
     parts.append(rest)
     system = (f"Bạn là biên tập viên phụ đề. Đọc toàn bộ lời thoại để chuẩn bị dịch sang ngôn ngữ: {target}. {DATA_RULE}\n"
               'Chỉ trả về JSON: {"summary": "nội dung và bối cảnh", "tone": "giọng điệu", '
-              '"people": [{"name": "...", "label": "nhãn S1, S2 nếu có", "role": "vai trò, tuổi, quan hệ", '
+              '"people": [{"name": "...", "label": "nhãn S1, S2 nếu có; một người bị tách thành nhiều nhãn thì ghi đủ, nhãn không chắc ghi sau dấu chấm phẩy", "role": "vai trò, tuổi, quan hệ", '
               '"address": "cách người này xưng và gọi từng người khác trong bản dịch", "voice": "nam, nữ, hoặc để trống nếu không rõ"}], '
               '"glossary": [{"source": "thuật ngữ hoặc tên riêng", "target": "cách viết thống nhất trong bản dịch"}]}\n'
               + SPEAKER_RULE)
