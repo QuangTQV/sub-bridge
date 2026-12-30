@@ -295,7 +295,8 @@ if (looks) {
 const cast = $("cast");
 if (cast) {
   let info = null;
-  const pitches = [["0.9", "trầm hơn"], ["1", "bình thường"], ["1.13", "cao hơn"], ["1.22", "cao nhất"]];
+  const pitches = [["0.9", "trầm hơn"], ["1", "thường"], ["1.13", "cao hơn"], ["1.22", "cao nhất"]];
+  const short = name => name.replace(/^[a-z]{2,3}-[A-Za-z]+-/, "").replace(/Neural$/, ""); // vi-VN-HoaiMyNeural -> HoaiMy
   const player = new Audio();
   const pick = tr => { const [v, p] = tr.querySelectorAll("select"); return v.value ? `${v.value}@${p.value}` : ""; };
   const load = async () => {
@@ -308,7 +309,7 @@ if (cast) {
     cast.replaceChildren(...info.speakers.map(s => {
       const tr = document.createElement("tr"), voice = document.createElement("select"), tone = document.createElement("select"), hear = document.createElement("button");
       const [name, pitch] = (s.chosen || "@1").split("@");
-      voice.append(new Option(`Tự chọn (${s.auto.split("@")[0]})`, ""), ...info.voices.map(v => new Option(v.gender ? `${v.name} (${v.gender})` : v.name, v.name)));
+      voice.append(new Option(`Tự chọn (${short(s.auto.split("@")[0])})`, ""), ...info.voices.map(v => new Option(v.gender ? `${short(v.name)} (${v.gender})` : short(v.name), v.name)));
       voice.value = name; tone.append(...pitches.map(([v, t]) => new Option(t, v))); tone.value = pitch; if (!tone.value) tone.value = "1";
       voice.setAttribute("aria-label", "Giọng của " + s.name); tone.setAttribute("aria-label", "Cao độ của " + s.name);
       const sync = () => { tone.disabled = !voice.value; }; voice.onchange = sync; sync();

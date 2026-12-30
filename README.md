@@ -7,6 +7,8 @@
 
 SubBridge nghe lời thoại ngay trên máy bạn bằng Whisper, rồi để AI đọc qua nội dung video trước khi dịch. Nhờ vậy cách xưng hô, tên riêng và thuật ngữ được giữ thống nhất từ đầu đến cuối. Bạn xem lại, sửa trên trình duyệt, rồi xuất SRT, VTT, video đã gắn phụ đề hoặc video đã lồng tiếng.
 
+![Trình sửa phụ đề của SubBridge: video bên trái, câu gốc và bản dịch từng dòng bên phải](docs/images/editor.png)
+
 Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude để dịch:
 
 | Câu gốc | Dịch riêng từng câu | SubBridge |
@@ -18,6 +20,7 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 ## Mục lục
 
 - [Tính năng](#tính-năng)
+- [Giao diện](#giao-diện)
 - [Cách hoạt động](#cách-hoạt-động)
 - [Cài đặt](#cài-đặt)
 - [Sử dụng](#sử-dụng)
@@ -47,6 +50,18 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - **Nhiều kiểu đầu vào:** file video, âm thanh, link video, `.srt`, `.vtt`, hoặc phụ đề có sẵn bên trong file MKV, MP4.
 - **Làm tiếp khi đứt giữa chừng:** phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
 - **Không bắt buộc có API key:** dùng được Claude Code đã đăng nhập.
+
+## Giao diện
+
+**Tạo phụ đề** từ file hoặc link, chọn ngôn ngữ, văn phong và cách xuất:
+
+![Trang tạo phụ đề mới](docs/images/home.png)
+
+| Kiểu chữ, xem trước trên hình thật | Giọng lồng tiếng cho từng nhân vật |
+| :---: | :---: |
+| ![Bảng chỉnh font, cỡ, màu, vị trí kèm ảnh xem trước](docs/images/style.png) | ![Bảng chọn giọng và cao độ cho từng nhân vật, có nút nghe thử](docs/images/voices.png) |
+
+<sub>Hình trong ảnh chụp: phim <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation, giấy phép <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Phụ đề và bản dịch trong ảnh do SubBridge tạo.</sub>
 
 ## Cách hoạt động
 
