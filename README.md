@@ -4,6 +4,7 @@
 
 **Context-aware subtitles, translation and dubbing for video and audio.**
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Tested on Windows](https://img.shields.io/badge/tested%20on-Windows-lightgrey)
 
@@ -38,6 +39,7 @@ An example from a scene where a grandfather and grandson are fishing, translated
 - [Limitations](#limitations)
 - [Development](#development)
 - [Acknowledgements](#acknowledgements)
+- [License](#license)
 
 ## Features
 
@@ -372,3 +374,7 @@ python -m pytest -q
 SubBridge uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for speech recognition, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speaker and voice separation, [edge-tts](https://github.com/rany2/edge-tts) for dubbing and [yt-dlp](https://github.com/yt-dlp/yt-dlp) for downloading from links.
 
 Some ideas came from [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans), [VideoLingo](https://github.com/Huanshere/VideoLingo) and [pyvideotrans](https://github.com/jianchang512/pyvideotrans); no code was copied. The full list is in [REFERENCES.md](REFERENCES.md) (in Vietnamese).
+
+## License
+
+SubBridge's code is released under the [MIT License](LICENSE). The libraries, models and voice services it uses keep their own licenses and terms. The film frames in the screenshots are licensed under CC BY 3.0, as credited above.

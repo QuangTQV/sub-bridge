@@ -4,6 +4,7 @@
 
 **Tạo, dịch phụ đề có hiểu ngữ cảnh và lồng tiếng, cho video và âm thanh.**
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Tested on Windows](https://img.shields.io/badge/tested%20on-Windows-lightgrey)
 
@@ -35,6 +36,7 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - [Giới hạn](#giới-hạn)
 - [Phát triển](#phát-triển)
 - [Ghi nhận](#ghi-nhận)
+- [Giấy phép](#giấy-phép)
 
 ## Tính năng
 
@@ -371,3 +373,7 @@ python -m pytest -q
 SubBridge dùng [faster-whisper](https://github.com/SYSTRAN/faster-whisper) để nhận diện lời nói và [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) để phân biệt người nói, tách giọng, [edge-tts](https://github.com/rany2/edge-tts) để lồng tiếng, [yt-dlp](https://github.com/yt-dlp/yt-dlp) để tải từ link.
 
 Một số ý tưởng được tham khảo từ [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans), [VideoLingo](https://github.com/Huanshere/VideoLingo) và [pyvideotrans](https://github.com/jianchang512/pyvideotrans); không chép code. Danh sách đầy đủ ở [REFERENCES.md](REFERENCES.md).
+
+## Giấy phép
+
+Code của SubBridge phát hành theo [giấy phép MIT](LICENSE). Các thư viện, model và dịch vụ giọng đọc mà nó dùng có giấy phép và điều khoản riêng. Hình phim trong ảnh chụp theo giấy phép CC BY 3.0, đã ghi nguồn ở trên.
