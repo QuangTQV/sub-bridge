@@ -13,6 +13,10 @@ from .segment import ENDS, LINE, SOFT, SPEED, crowded, width
 log = logging.getLogger("subbridge.translate")
 BATCH = 40
 
+
+def _size() -> int:
+    return 100 if llm.by_hand() else BATCH
+
 STYLES = {
     "natural": "Tự nhiên như người bản xứ nói, rõ ràng, không dịch từng chữ.",
     "engaging": "Sinh động, cuốn hút, khẩu ngữ gọn và có nhịp như phụ đề của kênh video hay; "
@@ -57,8 +61,9 @@ def analyze(cues: list[dict], target: str, note: str = "") -> dict:
     """Đọc cả video trước để thống nhất xưng hô và thuật ngữ."""
     text = "\n".join(f"{c['speaker']}: {c['text']}" if c.get("speaker") else c["text"] for c in cues)
     parts, rest = [], text
-    while len(rest) > PART * 1.2:  # video dài: đọc lần lượt từng phần, phần sau bổ sung hồ sơ của phần trước
-        cut = rest.rfind("\n", 0, PART) + 1 or PART
+    size = 20000 if llm.by_hand() else PART  # ô chat thường nhận ngắn hơn API
+    while len(rest) > size * 1.2:  # video dài: đọc lần lượt từng phần, phần sau bổ sung hồ sơ của phần trước
+        cut = rest.rfind("\n", 0, size) + 1 or size
         parts.append(rest[:cut])
         rest = rest[cut:]
     parts.append(rest)
@@ -84,10 +89,11 @@ def analyze(cues: list[dict], target: str, note: str = "") -> dict:
 
 def _batch_end(cues: list[dict], first: int) -> int:
     """Kết thúc lô ở khoảng lặng dài nhất, để một cuộc đối thoại không bị cắt đôi."""
-    last = first + BATCH
+    size = _size()
+    last = first + size
     if last >= len(cues):
         return len(cues)
-    return max(range(first + BATCH // 2, last + 1), key=lambda i: (round(cues[i]["start"] - cues[i - 1]["end"], 1), i))
+    return max(range(first + size // 2, last + 1), key=lambda i: (round(cues[i]["start"] - cues[i - 1]["end"], 1), i))
 
 
 def _learn(context: dict, terms, source: str, result: str) -> None:
@@ -149,8 +155,9 @@ def redo(cues: list[dict], lines: list, wanted: list[int], target: str, style: s
               + (f"\nYêu cầu riêng cho lần dịch này: {hint}" if hint else ""))
     out = {i: "" for i in wanted if not cues[i]["text"]}
     wanted = [i for i in wanted if cues[i]["text"]]
-    for k in range(0, len(wanted), BATCH):
-        batch = wanted[k:k + BATCH]
+    size = _size()
+    for k in range(0, len(wanted), size):
+        batch = wanted[k:k + size]
         around = sorted({j for i in batch for j in range(max(0, i - 6), min(len(cues), i + 7))} - set(batch))
         user = {"context": {str(j): {**_line(cues[j], cues[j]["text"]), "translation": out.get(j, lines[j]) or ""} for j in around},
                 "translate": {str(i): {**_line(cues[i], cues[i]["text"]), "max": _budget(cues[i]),
@@ -213,9 +220,10 @@ def review(cues: list[dict], lines: list[str], target: str, context: dict, note:
               'Chỉ trả về JSON: {"<id>": "bản dịch đã sửa"} cho những dòng cần sửa, không cần sửa gì thì {}.\n'
               f"Hồ sơ video: {json.dumps(context, ensure_ascii=False)}\nGhi chú của người dùng: {note or 'không có'}")
     out = list(lines)
-    for first in range(0, len(cues), BATCH):
+    size = _size()
+    for first in range(0, len(cues), size):
         batch = {str(i): {**_line(cues[i], cues[i]["text"]), "translation": out[i], "max": _budget(cues[i])}
-                 for i in range(first, min(first + BATCH, len(cues)))}
+                 for i in range(first, min(first + size, len(cues)))}
         try:
             reply = _ask(system, json.dumps(batch, ensure_ascii=False))
         except RuntimeError as error:
@@ -317,7 +325,7 @@ def too_long(cues: list[dict], lines: list[str]) -> list[int]:
 
 def shorten(cues: list[dict], lines: list[str], target: str) -> list[str]:
     bad = too_long(cues, lines)[:80]
-    if not bad:
+    if not bad or llm.by_hand():
         return lines
     log.info("Rút gọn %s dòng quá dài để đọc kịp", len(bad))
     system = (f"Rút gọn các phụ đề ({target}) cho người xem đọc kịp, giữ ý chính. {DATA_RULE}\n"

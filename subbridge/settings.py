@@ -6,18 +6,25 @@ from . import config, llm
 from .i18n import tr
 
 KEY, NUMBER, SWITCH, TEXT = "key", "number", "switch", "text"
+SERVICES = "Dịch vụ AI qua API"
 
 # (nhóm, [(biến, nhãn, kiểu hoặc danh sách lựa chọn, mặc định, giải thích)])
 GROUPS = [
     ("Nguồn AI", [
         ("LLM_CHAIN", "Thứ tự nguồn", TEXT, "claude_cli,anthropic,local", "Cách nhau bằng dấu phẩy, nguồn đầu lỗi thì sang nguồn sau. Có: " + ", ".join(llm.PROVIDERS)),
-        ("ANTHROPIC_API_KEY", "Anthropic: khóa", KEY, "", ""),
-        ("ANTHROPIC_MODEL", "Anthropic: model", TEXT, "claude-opus-5-6", ""),
-        *(item for name in llm.SERVICES for item in (
-            (f"{name.upper()}_API_KEY", f"{name.capitalize()}: khóa", KEY, "", ""),
-            (f"{name.upper()}_MODEL", f"{name.capitalize()}: model", TEXT, "", ""))),
         ("LOCAL_BASE_URL", "Model trên máy: địa chỉ", TEXT, "", "Ví dụ http://127.0.0.1:11434/v1 (Ollama)"),
         ("LOCAL_MODEL", "Model trên máy: tên", TEXT, "", ""),
+        ("LOCAL_API_KEY", "Model trên máy: khóa", KEY, "", "Thường để trống"),
+    ]),
+    (SERVICES, [
+        ("ANTHROPIC_API_KEY", "Anthropic (Claude): khóa", KEY, "", ""),
+        ("ANTHROPIC_MODEL", "Anthropic (Claude): model", TEXT, "claude-opus-5-6", ""),
+        *(item for name in llm.SERVICES for item in (
+            (f"{name.upper()}_API_KEY", f"{llm.title(name)}: khóa", KEY, "", ""),
+            (f"{name.upper()}_MODEL", f"{llm.title(name)}: model", TEXT, "", ""))),
+        ("CUSTOM_BASE_URL", "Dịch vụ khác: địa chỉ", TEXT, "", "Dịch vụ bất kỳ có API kiểu OpenAI, ghi phần đứng trước /chat/completions. Tên nguồn: custom"),
+        ("CUSTOM_API_KEY", "Dịch vụ khác: khóa", KEY, "", ""),
+        ("CUSTOM_MODEL", "Dịch vụ khác: model", TEXT, "", ""),
     ]),
     ("Nghe lời thoại", [
         ("WHISPER_MODEL", "Model nghe", TEXT, "large-v3-turbo", "small: nhanh, kém hơn. large-v3: chậm, kỹ hơn. Đổi model thì video chạy lại sẽ nghe lại từ đầu và mất các dòng đã sửa."),
@@ -45,7 +52,7 @@ FIELDS = {field[0]: field for _, fields in GROUPS for field in fields}
 
 def current() -> list[dict]:
     """Cho trang web. Khóa chỉ báo có hay chưa, không bao giờ gửi nội dung."""
-    return [{"title": tr(title), "fields": [
+    return [{"title": tr(title), "folded": title == SERVICES and not any(os.environ.get(f[0]) for f in fields), "fields": [
         {"key": key, "label": tr(label), "kind": kind if isinstance(kind, str) else "choice", "choices": kind if isinstance(kind, tuple) else [],
          "default": default, "help": tr(note), "set": bool(os.environ.get(key)),
          "value": "" if kind == KEY else os.environ.get(key, "")}

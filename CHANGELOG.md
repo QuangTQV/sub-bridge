@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Any AI app by copy and paste:** choose `chat`, copy the prompt into any AI app and paste the answer back.
+- **More signed-in tools without an API key:** Gemini CLI, GitHub Copilot CLI, Qwen Code and OpenCode, all with their tools turned off.
+- **More API services:** 17 new ones, plus `custom` for any other OpenAI-style API.
+- **Find available AI** in Settings lists what is ready on your machine. The provider test now shows why a tool failed, for example when its quota is used up.
+
 ## 1.0.0
 
 First release. SubBridge creates, translates and dubs subtitles for video and audio. Speech recognition runs on your own computer; an AI provider of your choice translates.

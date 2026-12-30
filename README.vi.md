@@ -288,10 +288,21 @@ Mở **Cài đặt** trên giao diện web, hoặc sửa file `.env` (tạo từ
 | --- | --- |
 | `claude_cli` | [Claude Code](https://claude.com/claude-code) đã đăng nhập, không cần API key |
 | `codex` | Codex đã đăng nhập, không cần API key |
+| `gemini_cli`, `copilot`, `qwen_cli`, `opencode` | Công cụ đã cài và đăng nhập: Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode |
+| `chat` | Không cần cài gì: chép lời nhắc sang **ứng dụng AI bất kỳ** (ChatGPT, Claude, Gemini, Copilot, DeepSeek...) rồi dán câu trả lời về. Xem [bên dưới](#ứng-dụng-ai-bất-kỳ-bằng-cách-dán-tay) |
 | `anthropic` | `ANTHROPIC_API_KEY` |
-| `openai`, `gemini`, `groq`, `openrouter`, `mistral`, `deepseek` | `<TÊN>_API_KEY` và `<TÊN>_MODEL`, ví dụ `GEMINI_API_KEY` |
-| `local` | `LOCAL_BASE_URL` và `LOCAL_MODEL` (Ollama, LM Studio) |
-| `command` | `AI_COMMAND`, một CLI bất kỳ đọc lời nhắc từ stdin |
+| `openai`, `gemini`, `groq`, `openrouter`, `mistral`, `deepseek`, `xai`, `qwen`, `moonshot`, `zai`, `minimax`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `sambanova`, `nvidia`, `deepinfra`, `siliconflow`, `huggingface`, `vercel`, `ollama_cloud` | `<TÊN>_API_KEY` và `<TÊN>_MODEL`, ví dụ `GEMINI_API_KEY` |
+| `local` | `LOCAL_BASE_URL` và `LOCAL_MODEL` (Ollama, LM Studio, Jan, GPT4All, llama.cpp, KoboldCpp, vLLM) |
+| `custom` | `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` và `CUSTOM_MODEL`: dịch vụ khác có API kiểu OpenAI |
+| `command` | `AI_COMMAND`, một CLI bất kỳ. Lời nhắc đi qua stdin, hoặc thay vào `{file}` (đường dẫn file chữ) hay `{prompt}` (tham số) |
+
+Trong **Cài đặt**, bấm **Tìm AI dùng được** để xem công cụ, máy chủ trên máy và dịch vụ nào đã sẵn sàng, rồi bấm để thêm.
+
+Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -p {prompt}` hoặc `AI_COMMAND=grok -p {prompt}`. Hai công cụ này chưa được thử, và SubBridge không tắt được công cụ của chương trình chạy qua `AI_COMMAND`.
+
+#### Ứng dụng AI bất kỳ, bằng cách dán tay
+
+Đặt `LLM_CHAIN=chat` rồi tạo phụ đề trên trang web. Khi cần AI, một khung hiện lời nhắc: chép sang ứng dụng AI của bạn, rồi dán trọn câu trả lời về. SubBridge kiểm tra định dạng trước khi nhận. Video ngắn cần khoảng hai lượt, mỗi 100 dòng tiếp theo thêm một lượt. Để đỡ phải dán, chế độ này bỏ bước AI thêm dấu câu và rút gọn dòng dài. Không dùng được cho phụ đề trực tiếp, tra từ và dòng lệnh. Cũng có thể đặt `chat` ở cuối để dự phòng khi mọi nguồn khác lỗi.
 
 ### Thiết lập khác
 
@@ -371,6 +382,7 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 - Tiện ích trình duyệt chỉ nói chuyện với SubBridge trên máy bạn. Phụ đề trực tiếp xử lý tiếng của tab ngay trên máy, chỉ gửi chữ tới nguồn AI. Giọng trình duyệt dùng để **đọc bản dịch** có thể là dịch vụ trực tuyến của hãng làm trình duyệt.
 - Giao diện web chỉ mở trên `127.0.0.1` và không có đăng nhập. Đừng đưa nó ra mạng.
 - `codex` chạy ở chế độ chỉ đọc nhưng vẫn đọc được file trên máy. Với video không rõ nguồn gốc, hãy dùng nguồn khác.
+- `claude_cli`, `gemini_cli`, `copilot`, `qwen_cli` và `opencode` chạy với toàn bộ công cụ bị tắt, nên lời thoại không thể khiến chúng đọc file hay chạy lệnh. Chương trình trong `AI_COMMAND` không được bảo vệ như vậy.
 
 ## Mức độ kiểm thử
 
@@ -399,7 +411,10 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | Tiện ích: menu chuột phải, phím tắt | Đã chạy lệnh bằng sự kiện giả lập, chưa phải bấm chuột và gõ phím thật |
 | Phụ đề có sẵn trong file | Mới qua test tự động với MKV |
 | Nhạc có lời, video dài hàng giờ | Chưa thử |
-| Codex, API key, model local | Chưa thử |
+| Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode | Chạy với máy chủ AI giả trên Windows: lời nhắc tới đủ và không có công cụ nào được mở. Chưa chạy với tài khoản thật |
+| Dán tay (`chat`) | Bấm thử trên Edge chạy ẩn với file 4 dòng và câu trả lời soạn sẵn |
+| Codex | Khởi động và đăng nhập được; chưa dịch thử vì tài khoản thử hết hạn mức |
+| Dịch bằng API key, model trên máy | Chưa thử |
 | Linux, macOS, GPU | Chưa thử |
 
 ## Giới hạn

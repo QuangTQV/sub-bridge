@@ -31,6 +31,11 @@ def request() -> bool:
     return True
 
 
+def working() -> bool:
+    """Đang ở trong luồng xử lý video, tức là chờ người dùng được."""
+    return _worker is not None and threading.get_ident() == _worker
+
+
 def check() -> None:
     if _asked.is_set() and threading.get_ident() == _worker:
         raise Stopped

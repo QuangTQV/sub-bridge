@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import config, doubt, dub, media, segment, separate, speakers as voices, subtitles, transcribe, translate
+from . import config, doubt, dub, llm, media, segment, separate, speakers as voices, subtitles, transcribe, translate
 
 log = logging.getLogger("subbridge.pipeline")
 SUBTITLE_FILES = (".srt", ".vtt")
@@ -109,13 +109,14 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
                                          None if music or config.get("RESCUE", "1") == "0" else source), **asked}
         write_json(folder / "heard.json", heard)
         partial.unlink(missing_ok=True)
-    if config.get("PUNCTUATE", "1") != "0" and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
+    polish = config.get("PUNCTUATE", "1") != "0" and not llm.by_hand()
+    if polish and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
         log.info("Lời nghe được thiếu dấu câu, AI đang thêm dấu để ngắt câu đúng chỗ")
         marked = translate.punctuate(heard["words"])
         if marked != heard["words"]:
             heard.update(words=marked, punctuated=True)
             write_json(folder / "heard.json", heard)
-    if config.get("PUNCTUATE", "1") != "0" and "split" not in heard:
+    if polish and "split" not in heard:
         heard.update(words=translate.split_long(heard["words"]), split=True)
         write_json(folder / "heard.json", heard)
     words = segment.rejoin(heard["words"])

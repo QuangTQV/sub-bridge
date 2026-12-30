@@ -289,10 +289,21 @@ Open **Settings** in the web interface, or edit the `.env` file (created from [.
 | --- | --- |
 | `claude_cli` | A signed-in [Claude Code](https://claude.com/claude-code), no API key |
 | `codex` | A signed-in Codex, no API key |
+| `gemini_cli`, `copilot`, `qwen_cli`, `opencode` | The tool installed and signed in: Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode |
+| `chat` | Nothing to install: copy a prompt into **any AI app** (ChatGPT, Claude, Gemini, Copilot, DeepSeek...) and paste the answer back. See [below](#any-ai-app-by-copy-and-paste) |
 | `anthropic` | `ANTHROPIC_API_KEY` |
-| `openai`, `gemini`, `groq`, `openrouter`, `mistral`, `deepseek` | `<NAME>_API_KEY` and `<NAME>_MODEL`, e.g. `GEMINI_API_KEY` |
-| `local` | `LOCAL_BASE_URL` and `LOCAL_MODEL` (Ollama, LM Studio) |
-| `command` | `AI_COMMAND`, any CLI that reads a prompt from stdin |
+| `openai`, `gemini`, `groq`, `openrouter`, `mistral`, `deepseek`, `xai`, `qwen`, `moonshot`, `zai`, `minimax`, `cohere`, `perplexity`, `together`, `fireworks`, `cerebras`, `sambanova`, `nvidia`, `deepinfra`, `siliconflow`, `huggingface`, `vercel`, `ollama_cloud` | `<NAME>_API_KEY` and `<NAME>_MODEL`, e.g. `GEMINI_API_KEY` |
+| `local` | `LOCAL_BASE_URL` and `LOCAL_MODEL` (Ollama, LM Studio, Jan, GPT4All, llama.cpp, KoboldCpp, vLLM) |
+| `custom` | `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` and `CUSTOM_MODEL`: any other service with an OpenAI-style API |
+| `command` | `AI_COMMAND`, any other CLI. The prompt goes to stdin, or replaces `{file}` (path to a text file) or `{prompt}` (an argument) |
+
+In **Settings**, press **Tìm AI dùng được** (*Find available AI*) to list the tools, local servers and services that are ready on your machine, then click one to add it.
+
+For assistants such as Antigravity CLI or Grok, set for example `AI_COMMAND=agy -p {prompt}` or `AI_COMMAND=grok -p {prompt}`. These two are untested, and SubBridge can't turn off the tools of a program run through `AI_COMMAND`.
+
+#### Any AI app, by copy and paste
+
+Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is needed, a panel shows the prompt: copy it, paste it into your AI app, then paste the whole answer back. SubBridge checks the format before accepting it. A short video takes about two rounds, plus one for every 100 further lines. To keep the number of rounds low, this mode skips AI punctuation and the shortening of long lines. It is not available for live subtitles, word lookup or the command line. You can also put `chat` last, as a fallback when every other provider fails.
 
 ### Other settings
 
@@ -372,6 +383,7 @@ The command reports the word error rate, how many subtitles start on time, and h
 - The browser extension talks only to SubBridge on your own computer. Live subtitles process the tab's sound locally and send only the text to the AI provider. The browser voice used by **Read aloud** may be an online service of the browser's maker.
 - The web interface listens only on `127.0.0.1` and has no login. Don't expose it to a network.
 - `codex` runs in read-only mode but can still read files on your machine. Use another provider for videos from unknown sources.
+- `claude_cli`, `gemini_cli`, `copilot`, `qwen_cli` and `opencode` run with all of their tools turned off, so dialogue can't make them read files or run commands. Programs in `AI_COMMAND` get no such protection.
 
 ## What has been tested
 
@@ -400,7 +412,10 @@ The command reports the word error rate, how many subtitles start on time, and h
 | Browser extension: right-click menu, keyboard shortcuts | Commands run by simulated events, not by real clicks and key presses |
 | Embedded subtitles | Automated test with MKV only |
 | Songs with lyrics, videos several hours long | Untested |
-| Codex, API keys, local models | Untested |
+| Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode | Run against a fake AI server on Windows: the prompt arrives whole and no tools are offered. Not run with a real account |
+| Copy and paste (`chat`) | Clicked through in headless Edge with a 4-line file and scripted answers |
+| Codex | Starts and signs in; no translation yet, because the test account was out of quota |
+| Translation with API keys, local models | Untested |
 | Linux, macOS, GPU | Untested |
 
 ## Limitations

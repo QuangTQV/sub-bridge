@@ -21,12 +21,38 @@ async function call(url, body) {
 // Việc chạy nền: gửi lệnh rồi theo dõi tới khi xong.
 async function job(url, body) { if (await call(url, body)) { seen = true; poll(); } }
 
+// Nguồn AI "dán tay": hiện lời nhắc để người dùng đem sang ứng dụng AI khác.
+let asking = 0;
+async function showPrompt(id) {
+  if (id) {
+    const r = await call("/prompt", {});
+    if (!r) return;
+    const ask = await r.json();
+    if (!ask.prompt) return;
+    $("prompt").value = ask.prompt; $("reply").value = "";
+    $("round").textContent = tr("Lần {}, {} ký tự", ask.id, ask.prompt.length);
+    id = ask.id;
+  }
+  asking = id; $("paste").hidden = !id;
+  if (id) $("paste").scrollIntoView({block: "nearest"});
+}
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("prompt").value); } catch (e) { $("prompt").select(); document.execCommand("copy"); }
+  $("copy").textContent = tr("Đã chép ✓"); setTimeout(() => { $("copy").textContent = tr("Chép lời nhắc"); }, 2000); $("reply").focus();
+};
+$("send").onclick = async () => {
+  $("send").disabled = true;
+  if (await call("/answer", {id: asking, text: $("reply").value})) { $("paste").hidden = true; say("Đã nhận"); }
+  $("send").disabled = false;
+};
+
 async function poll() {
   if (closed) return;
   let s;
   try { s = await (await fetch("/status")).json(); } catch (e) { setTimeout(poll, 3000); return; }
   document.querySelectorAll("button.job").forEach(b => b.disabled = s.running);
   $("stop").hidden = !s.running;
+  if (s.ask !== asking) await showPrompt(s.ask);
   if (s.running) { seen = true; say(s.name + ": " + s.message + "…"); setTimeout(poll, 1500); return; }
   const locked = $("rows"); if (locked) locked.inert = false;
   if (s.stopped && seen) { seen = false; say("Đã dừng. Chạy lại sẽ làm tiếp từ chỗ dở."); return; }
@@ -65,7 +91,7 @@ if (settings) {
   const changed = {};
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   for (const group of JSON.parse($("data").textContent)) {
-    const box = make("details", {open: true}, make("summary", {textContent: group.title}));
+    const box = make("details", {open: !group.folded}, make("summary", {textContent: group.title}));
     for (const f of group.fields) {
       let input;
       if (f.kind === "choice" || f.kind === "switch") {
@@ -87,6 +113,24 @@ if (settings) {
     }
     settings.append(box);
   }
+  const fillIn = (key, value) => { const e = $(key); e.value = value; e.closest("details").open = true; e.onchange(); };
+  $("find").onclick = async () => {
+    say("Đang tìm…");
+    const r = await call("/find-ai", {});
+    if (!r) return;
+    const all = await r.json();
+    say("");
+    $("found").replaceChildren(make("p", {textContent: tr("Bấm để thêm vào cuối thứ tự nguồn, rồi bấm Lưu:")}), ...all.map(f => {
+      const pick = f.models && f.models.length ? make("select", {ariaLabel: tr("Model")}, ...f.models.map(m => new Option(m))) : "";
+      const add = make("button", {type: "button", textContent: "+ " + f.title, onclick: () => {
+        const order = ($("LLM_CHAIN").value || $("LLM_CHAIN").placeholder).split(",").map(n => n.trim()).filter(n => n && n !== f.name);
+        fillIn("LLM_CHAIN", [...order, f.name].join(","));
+        if (f.base) fillIn("LOCAL_BASE_URL", f.base);
+        if (pick) fillIn(f.name.toUpperCase() + "_MODEL", pick.value);
+      }});
+      return make("p", {}, add, " ", pick);
+    }));
+  };
   $("keep").onclick = async () => {
     if (!Object.keys(changed).length) { say("Chưa đổi gì."); return; }
     if (await call("/settings", changed)) { sessionStorage.saved = "1"; location.reload(); }

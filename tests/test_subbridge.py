@@ -876,7 +876,8 @@ def shown_texts():
     yield from (t for tool in web.TOOLS for t in tool[1:])
     yield from web.LOOK_NAMES.values()
     yield from ("Đang chuẩn bị", "không ghi tiếng", "không có phụ đề chữ nào", "Giọng đọc", "nam", "nữ", "lỗi {}", "chạy được",
-                "chưa cấu hình, chưa đăng nhập hoặc hết hạn mức")
+                "chưa cấu hình, chưa đăng nhập hoặc hết hạn mức", "Dán tay",
+                "dán tay trên trang này khi xử lý video", "có khóa nhưng chưa ghi tên model")
     yield from re.findall(r'(?:number\("\w+", |out\[i\] = |k: )"([^"]+)"', "".join(
         (package / name).read_text(encoding="utf-8") for name in ("web.py", "doubt.py")))
 
@@ -1205,3 +1206,97 @@ def test_quit_and_second_start(monkeypatch, capsys):
     thread.join(5)
     assert not thread.is_alive()
     server.server_close()
+
+
+def test_coding_assistants_run_without_tools(monkeypatch):
+    calls = {}
+
+    def run(name, args, prompt, output="", images=(), files=None, env=None):
+        calls[name] = (args, prompt, files, env)
+        return "ok"
+
+    monkeypatch.setattr(llm, "_run_cli", run)
+    for name in ("gemini_cli", "qwen_cli", "copilot", "opencode"):
+        monkeypatch.setenv("LLM_CHAIN", name)
+        assert llm.complete("hệ thống", "lời thoại") == "ok"
+    assert all(prompt == "hệ thống\n\nlời thoại" for _, prompt, _, _ in calls.values())
+    assert 'toolName = "*"\ndecision = "deny"' in calls["gemini"][2]["deny.toml"]
+    assert "--available-tools=" in calls["copilot"][0] and calls["opencode"][3] == {"OPENCODE_PERMISSION": '{"*":"deny"}'}
+    args = calls["qwen"][0]
+    assert "--safe-mode" in args and args[args.index("--max-tool-calls") + 1] == "0"
+
+
+def test_command_placeholders_never_reach_cmd_exe(monkeypatch):
+    calls = []
+    monkeypatch.setattr(llm, "_run_cli", lambda name, args, prompt, files=None: calls.append((name, args, prompt, files)) or "ok")
+    monkeypatch.setenv("LLM_CHAIN", "command")
+    monkeypatch.setattr(llm, "_find", lambda name: "C:/x/" + name)
+    monkeypatch.setenv("AI_COMMAND", "a.exe -p {prompt}")
+    assert llm.complete("s", 'x" & calc') == "ok" and calls[-1] == ("a.exe", ["-p", 's\n\nx" & calc'], "", None)
+    monkeypatch.setenv("AI_COMMAND", "b.cmd -p {prompt}")
+    assert llm.complete("s", "u") is None and len(calls) == 1
+    monkeypatch.setenv("AI_COMMAND", "b.cmd --file {file}")
+    assert llm.complete("s", "u") == "ok" and calls[-1] == ("b.cmd", ["--file", "prompt.txt"], "", {"prompt.txt": "s\n\nu"})
+
+
+def test_pasting_answers_by_hand_translates_a_whole_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LLM_CHAIN", "chat")
+    assert llm.complete("s", "u") is None  # ngoài luồng xử lý video thì không có ai để chờ
+    source = tmp_path / "a.srt"
+    source.write_text("".join(f"{i + 1}\n00:00:{i:02},000 --> 00:00:{i:02},900\nHi {i}\n\n" for i in range(50)), encoding="utf-8")
+    failed = []
+
+    def work():
+        stop.begin()
+        try:
+            pipeline.make(source, "vi")
+        except BaseException as error:
+            failed.append(error)
+        finally:
+            stop.end()
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    rounds, seen = 0, llm.ASKING["id"]
+    deadline = time.monotonic() + 20
+    while worker.is_alive() and time.monotonic() < deadline:
+        ask = dict(llm.ASKING)
+        if not ask["prompt"] or ask["id"] == seen:
+            time.sleep(0.05)
+            continue
+        seen, rounds = ask["id"], rounds + 1
+        for bad in ("", "xin lỗi", '{"lines": {"0": "cụt'):
+            with pytest.raises(ValueError):
+                llm.answer(ask["id"], bad)
+        with pytest.raises(ValueError):
+            llm.answer(ask["id"] - 1, "{}")
+        if '"translate"' in ask["prompt"].split("\n\n")[-1]:
+            data = json.loads(ask["prompt"].split("\n\n")[-1])
+            reply = {"lines": {k: "Chào " + v["text"] for k, v in data["translate"].items()}}
+        else:
+            reply = {"summary": "thử"}
+        llm.answer(ask["id"], "Đây là kết quả:\n```json\n" + json.dumps(reply, ensure_ascii=False) + "\n```")
+    assert not failed and not worker.is_alive()
+    assert rounds == 2  # một lần nắm ngữ cảnh, một lần dịch cả 50 dòng
+    assert pipeline.project(pipeline.job_id(source))[2][49] == "Chào Hi 49"
+    assert llm.ASKING["prompt"] == ""
+
+
+def test_discover_lists_only_what_is_ready(monkeypatch):
+    for name in llm.SERVICES:
+        monkeypatch.setenv(f"{name.upper()}_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setattr(llm, "_find", lambda name: "x" if name == "qwen" else None)
+    monkeypatch.setattr(llm, "_models", lambda base, key="", timeout=10: ["m1"] if ":11434" in base or "groq" in base else None)
+    assert [(f["name"], f.get("models")) for f in llm.discover()] == [("qwen_cli", None), ("local", ["m1"]), ("groq", ["m1"]), ("chat", None)]
+    monkeypatch.setenv("LLM_CHAIN", "groq,chat")
+    monkeypatch.setenv("GROQ_MODEL", "")
+    assert dict(llm.check()) == {"groq": "có khóa nhưng chưa ghi tên model", "chat": "dán tay trên trang này khi xử lý video"}
+
+
+def test_ai_tools_report_why_they_failed(monkeypatch):
+    monkeypatch.setenv("LLM_CHAIN", "command")
+    monkeypatch.setenv("AI_COMMAND", f'"{sys.executable}" -c "import sys;sys.exit(chr(27)+\'[91mERROR:usage-limit\')"')
+    assert llm.check() == [("command", "lỗi ERROR:usage-limit")]
+    assert llm.complete("s", "u") is None

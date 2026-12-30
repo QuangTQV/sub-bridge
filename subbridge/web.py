@@ -120,7 +120,11 @@ def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
     return (f'<!doctype html><html lang="{i18n.language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="token" content="{TOKEN}"><title>SubBridge</title><link rel="icon" href="/static/icon.ico"><link rel="stylesheet" href="/static/style.css">'
             f'<body{" class=wide" if wide else ""}><p id="language"><button type="button" lang="{other}" value="{other}">{"English" if other == "en" else "Tiếng Việt"}</button></p>'
-            f'{body}<p id="state" role="status"></p><button type="button" id="stop" hidden>{tr("Dừng")}</button>{embed("words", EN if other == "vi" else {})}'
+            f'{body}<p id="state" role="status"></p><button type="button" id="stop" hidden>{tr("Dừng")}</button>'
+            + fill('<section id="paste" hidden><h2>[[Dán tay vào ứng dụng AI]]</h2><p>[[1. Chép lời nhắc rồi dán vào ChatGPT, Claude, Gemini, Copilot hoặc ứng dụng AI bất kỳ. 2. Chép trọn câu trả lời và dán vào ô dưới.]]</p>'
+                   '<p><button type="button" id="copy">[[Chép lời nhắc]]</button> <span class="help" id="round"></span></p><textarea id="prompt" rows="4" readonly aria-label="[[Lời nhắc]]"></textarea>'
+                   '<textarea id="reply" rows="6" placeholder="[[Dán câu trả lời vào đây]]" aria-label="[[Câu trả lời của AI]]"></textarea><p><button type="button" id="send">[[Gửi câu trả lời]]</button></p></section>')
+            + f'{embed("words", EN if other == "vi" else {})}'
             + "".join(f'<script src="/static/{name}"></script>' for name in scripts)).encode()
 
 
@@ -139,7 +143,9 @@ def windows_form() -> str:
 
 def settings_page() -> bytes:
     return page(fill('<p><a href="/">[[← Trang chính]]</a></p><h1>[[Cài đặt]]</h1><p>[[Lưu trong file <code>.env</code> trên máy này. '
-                     'Khóa đã lưu không hiện lại ở đây.]]</p>') + embed("data", settings.current()) + '<div id="settings"></div>'
+                     'Khóa đã lưu không hiện lại ở đây.]]</p>') + embed("data", settings.current())
+                + fill('<p><button type="button" id="find">[[Tìm AI dùng được]]</button> <span class="help">[[Dò công cụ đã cài, máy chủ AI trên máy này và dịch vụ đã có khóa.]]</span></p><div id="found"></div>')
+                + '<div id="settings"></div>'
                 + windows_form() + fill('<p><button id="keep">[[Lưu]]</button> <button id="check">[[Thử các nguồn AI]]</button></p><p style="height:3em"></p>'))
 
 
@@ -310,7 +316,8 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["ext", "hello"]:  # trang web khác không đọc được câu trả lời này vì không có CORS
                 return self._json({"app": "SubBridge", "api": 1, "token": TOKEN})
             if parts == ["status"]:
-                return self._send(json.dumps({**STATE, "message": tr(STATE["message"]), "error": tr(STATE["error"])}).encode(), "application/json")
+                return self._send(json.dumps({**STATE, "message": tr(STATE["message"]), "error": tr(STATE["error"]),
+                                              "ask": llm.ASKING["id"] if llm.ASKING["prompt"] else 0}).encode(), "application/json")
             if len(parts) == 2 and parts[0] == "job":
                 return self._send(job_page(parts[1]), "text/html; charset=utf-8")
             if len(parts) == 2 and parts[0] == "peaks":
@@ -367,6 +374,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not STATE["running"] or not (stop.request() or LIVE):
                     return self._reply(409, "Không có việc nào đang chạy")
                 return self._reply(202, "Đang dừng")
+            if parts == ["prompt"]:
+                return self._json(dict(llm.ASKING))
+            if parts == ["answer"]:
+                llm.answer(asked.get("id"), asked.get("text"))
+                return self._reply(202, "Đã nhận")
+            if parts == ["find-ai"]:
+                return self._json([{**found, "title": tr(found["title"])} for found in llm.discover()])
             if parts == ["windows"]:
                 return self._windows(asked)
             if parts == ["quit"]:
