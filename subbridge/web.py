@@ -2,16 +2,19 @@
 
 import json
 import logging
+import os
 import re
 import secrets
 import shutil
 import threading
+import webbrowser
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.request import urlopen
 
-from . import config, dub, extension, fetch, i18n, live, llm, pipeline, settings, subtitles
+from . import config, desktop, dub, extension, fetch, i18n, live, llm, pipeline, settings, stop, subtitles
 from .i18n import fill, tr
 from .words import EN
 
@@ -21,10 +24,10 @@ MAX_UPLOAD = 8 * 1024 ** 3
 LOCK = threading.Lock()
 QUEUE: list[tuple[str, dict, object]] = []  # (link, việc, hàm chạy) do tiện ích trình duyệt gửi, làm lần lượt
 LIVE: dict[str, live.Session] = {}
-STATE = {"running": False, "name": "", "message": "", "error": "", "done": ""}
+STATE = {"running": False, "name": "", "message": "", "error": "", "done": "", "stopped": False}
 
 STATIC = Path(__file__).with_name("static")
-KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
+KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".ico": "image/x-icon"}
 
 HOME = """<h1>SubBridge</h1><p><a href="/settings">[[Cài đặt]]</a></p>
 <form id="new">
@@ -57,13 +60,14 @@ class Progress(logging.Handler):
     def emit(self, record):
         if record.thread == self.ident:
             STATE["message"] = record.getMessage()
+            stop.check()  # mỗi lần báo tiến độ cũng là một chỗ dừng được
 
 
 def claim(name: str) -> bool:
     with LOCK:
         if STATE["running"]:
             return False
-        STATE.update(running=True, name=name, message="Đang chuẩn bị", error="", done="")
+        STATE.update(running=True, name=name, message="Đang chuẩn bị", error="", done="", stopped=False)
         return True
 
 
@@ -73,13 +77,17 @@ def start(work) -> None:
         handler = Progress(threading.get_ident())
         logger = logging.getLogger("subbridge")
         logger.addHandler(handler)
+        stop.begin()
         try:
             STATE.update(done=work(), running=False)
+        except stop.Stopped:
+            STATE.update(stopped=True, running=False)
         except Exception as error:  # hiện lỗi lên trang thay vì chết lặng trong luồng nền
             log.exception("Xử lý lỗi")
             STATE.update(error=str(error) or type(error).__name__, running=False)
         finally:
             logger.removeHandler(handler)
+            stop.end()
             advance()
 
     threading.Thread(target=run, daemon=True).start()
@@ -110,9 +118,9 @@ def jobs() -> list[dict]:
 def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
     other = "vi" if i18n.language() == "en" else "en"
     return (f'<!doctype html><html lang="{i18n.language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<meta name="token" content="{TOKEN}"><title>SubBridge</title><link rel="stylesheet" href="/static/style.css">'
+            f'<meta name="token" content="{TOKEN}"><title>SubBridge</title><link rel="icon" href="/static/icon.ico"><link rel="stylesheet" href="/static/style.css">'
             f'<body{" class=wide" if wide else ""}><p id="language"><button type="button" lang="{other}" value="{other}">{"English" if other == "en" else "Tiếng Việt"}</button></p>'
-            f'{body}<p id="state" role="status"></p>{embed("words", EN if other == "vi" else {})}'
+            f'{body}<p id="state" role="status"></p><button type="button" id="stop" hidden>{tr("Dừng")}</button>{embed("words", EN if other == "vi" else {})}'
             + "".join(f'<script src="/static/{name}"></script>' for name in scripts)).encode()
 
 
@@ -121,10 +129,18 @@ def embed(ident: str, data) -> str:
     return f'<script type="application/json" id="{ident}">{json.dumps(data, ensure_ascii=False).replace("<", chr(92) + "u003c")}</script>'
 
 
+def windows_form() -> str:
+    if not desktop.supported():
+        return ""
+    return fill('<details open><summary>[[Mở SubBridge]]</summary><p><button type="button" id="desktop">[[Đặt biểu tượng trên màn hình nền]]</button></p>'
+                f'<p><label><input type="checkbox" id="startup"{" checked" if desktop.starts_with_windows() else ""}> [[Chạy ngầm cùng Windows, để tiện ích trình duyệt luôn dùng được]]</label></p>'
+                '<p><button type="button" id="quit">[[Tắt SubBridge]]</button></p></details>')
+
+
 def settings_page() -> bytes:
     return page(fill('<p><a href="/">[[← Trang chính]]</a></p><h1>[[Cài đặt]]</h1><p>[[Lưu trong file <code>.env</code> trên máy này. '
                      'Khóa đã lưu không hiện lại ở đây.]]</p>') + embed("data", settings.current()) + '<div id="settings"></div>'
-                + fill('<p><button id="keep">[[Lưu]]</button> <button id="check">[[Thử các nguồn AI]]</button></p><p style="height:3em"></p>'))
+                + windows_form() + fill('<p><button id="keep">[[Lưu]]</button> <button id="check">[[Thử các nguồn AI]]</button></p><p style="height:3em"></p>'))
 
 
 def home() -> bytes:
@@ -202,7 +218,9 @@ def job_page(ident: str) -> bytes:
     source, info = Path(data["source"]), data["info"]
     here, sides = source.exists(), []
     if here and (info["width"] or info["audio"]):
-        sides.append(f'<video controls src="/media/{ident}"></video><p><label><input type="checkbox" id="follow" checked> {tr("Cuộn theo video")}</label> '
+        sides.append(f'<video controls src="/media/{ident}"></video>'
+                     + (f'<canvas id="wave" tabindex="0" aria-label="{tr("Sóng âm: kéo mép khối để chỉnh giờ")}"></canvas><p class="help">'
+                        f'{tr("Kéo mép khối để chỉnh giờ, kéo giữa khối để dời, bấm chỗ trống để tua, lăn chuột để thu phóng.")}</p>' if info["audio"] else "") + f'<p><label><input type="checkbox" id="follow" checked> {tr("Cuộn theo video")}</label> '
                      f'<button class="job" id="proxy"{"" if source.suffix.lower() in (".mkv", ".avi", ".wmv", ".flv", ".ts") else " hidden"}>{tr("Tạo bản xem thử")}</button></p>')
     sides.append(f'<p>{tr("Tải về:")} <span id="files">{file_links(ident, data["files"])}</span></p>')
     if info["width"] and here:
@@ -223,7 +241,7 @@ def job_page(ident: str) -> bytes:
            "looks": {k: subtitles.design(k, None, info["width"], info["height"], config.get("FONT", "Segoe UI")) for k in subtitles.LOOKS}}
     return page(f'<p><a href="/">{tr("← Trang chính")}</a></p><h2>{escape(data["name"])}</h2>{embed("doc", doc)}<div id="work"><div id="side">{"".join(sides)}</div>'
                 f'<div><div id="tools">{tools}</div><p><span id="count"></span> <label><input type="checkbox" id="only"> {tr("Chỉ hiện dòng cần xem")}</label></p>'
-                '<div id="rows"></div></div></div><p style="height:3em"></p>', True, ("app.js", "editor.js"))
+                '<div id="rows"></div></div></div><p style="height:3em"></p>', True, ("app.js", "editor.js", "wave.js"))
 
 
 def editor_data(ident: str) -> dict:
@@ -286,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(home(), "text/html; charset=utf-8")
             if parts == ["settings"]:
                 return self._send(settings_page(), "text/html; charset=utf-8")
-            if len(parts) == 2 and parts[0] == "static" and parts[1] in ("app.js", "editor.js", "style.css"):
+            if len(parts) == 2 and parts[0] == "static" and parts[1] in ("app.js", "editor.js", "wave.js", "style.css", "icon.ico"):
                 path = STATIC / parts[1]
                 return self._send(path.read_bytes(), KINDS[path.suffix])
             if parts == ["ext", "hello"]:  # trang web khác không đọc được câu trả lời này vì không có CORS
@@ -295,6 +313,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(json.dumps({**STATE, "message": tr(STATE["message"]), "error": tr(STATE["error"])}).encode(), "application/json")
             if len(parts) == 2 and parts[0] == "job":
                 return self._send(job_page(parts[1]), "text/html; charset=utf-8")
+            if len(parts) == 2 and parts[0] == "peaks":
+                return self._send(pipeline.peaks(parts[1]).read_bytes(), "application/octet-stream")
             if len(parts) == 2 and parts[0] == "media":
                 light = pipeline.job_dir(parts[1]) / "proxy.mp4"
                 return self._file(light if light.exists() else Path(pipeline.project(parts[1])[0]["source"]))
@@ -341,6 +361,20 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Dữ liệu không hợp lệ")
                 config.save({"UI_LANG": asked["to"]})
                 return self._reply(200, "Đã lưu")
+            if parts == ["stop"]:
+                for session in LIVE.values():
+                    session.close()
+                if not STATE["running"] or not (stop.request() or LIVE):
+                    return self._reply(409, "Không có việc nào đang chạy")
+                return self._reply(202, "Đang dừng")
+            if parts == ["windows"]:
+                return self._windows(asked)
+            if parts == ["quit"]:
+                if STATE["running"] or QUEUE:
+                    return self._reply(409, "Đang xử lý video, hãy dừng trước khi tắt SubBridge")
+                self._reply(200, "SubBridge đã tắt")
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
             if len(parts) == 1 and parts[0] in ("settings", "check-ai"):
                 if parts[0] == "check-ai":
                     return self._json([(name, tr(result)) for name, result in llm.check()])
@@ -361,6 +395,15 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("Yêu cầu lỗi")
             return self._reply(502, f"{type(error).__name__}, hãy thử lại")
         self.send_error(404)
+
+    def _windows(self, asked: dict) -> None:
+        if not desktop.supported():
+            return self._reply(400, "Chỉ có trên Windows")
+        if asked.get("do") == "desktop":
+            desktop.on_desktop()
+            return self._reply(200, "Đã đặt biểu tượng SubBridge trên màn hình nền")
+        desktop.start_with_windows(bool(asked.get("on")))
+        self._reply(200, "Đã lưu")
 
     def _json(self, data) -> None:
         self._send(json.dumps(data, ensure_ascii=False).encode(), "application/json")
@@ -389,10 +432,14 @@ class Handler(BaseHTTPRequestHandler):
             with extension.LOCK:
                 before = len(QUEUE)
                 QUEUE[:] = [q for q in QUEUE if q[0] != url]
-                if len(QUEUE) == before:
-                    return self._reply(409, "Việc này đang chạy hoặc đã xong nên không hủy được")
-                extension.TASKS.pop(url, None)
-            return self._reply(200, "Đã hủy")
+                if len(QUEUE) < before:
+                    extension.TASKS.pop(url, None)
+                    return self._reply(200, "Đã hủy")
+                if extension.TASKS.get(url, {}).get("state") == "running" and stop.request():
+                    return self._reply(202, "Đang dừng")
+            return self._reply(409, "Việc này đã xong nên không hủy được")
+        if name == "explain":
+            return self._json(extension.explain(asked.get("word"), asked.get("sentence"), asked.get("translation"), to))
         if name == "live-start":
             if not claim("Phụ đề trực tiếp"):
                 return self._reply(409, "Đang xử lý video khác, chờ xong rồi hãy bật phụ đề trực tiếp")
@@ -540,7 +587,34 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(port: int = 8766) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(tr(f"Mở http://127.0.0.1:{port}  (Ctrl+C để dừng)"))
-    server.serve_forever()
+class Server(ThreadingHTTPServer):
+    # Windows cho hai chương trình mở chung một cổng nếu để True, và yêu cầu sẽ rơi vào bản nào không biết trước.
+    allow_reuse_address = os.name != "nt"
+
+
+def running(port: int) -> bool:
+    """SubBridge đã chạy ở cổng này chưa."""
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/ext/hello", timeout=2) as reply:
+            return json.load(reply).get("app") == "SubBridge"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def serve(port: int = 8766, open_page: bool = False) -> None:
+    address = f"http://127.0.0.1:{port}"
+    if running(port):
+        print(tr(f"SubBridge đang chạy sẵn ở {address}"))
+        if open_page:
+            webbrowser.open(address)
+        return
+    server = Server(("127.0.0.1", port), Handler)
+    print(tr(f"Mở {address}  (Ctrl+C để dừng)"))
+    if open_page:
+        threading.Timer(0.3, webbrowser.open, (address,)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

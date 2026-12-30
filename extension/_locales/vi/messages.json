@@ -24,13 +24,13 @@
   "message": "Thêm video này vào hàng đợi phụ đề"
  },
  "offline": {
-  "message": "Chưa kết nối được SubBridge. Hãy chạy: python -m subbridge web"
+  "message": "Chưa kết nối được SubBridge. Hãy mở SubBridge trên máy trước."
  },
  "oldServer": {
   "message": "SubBridge trên máy là bản cũ, hãy cập nhật rồi chạy lại"
  },
  "offlineHelp": {
-  "message": "SubBridge chưa chạy. Mở thư mục SubBridge rồi chạy:"
+  "message": "SubBridge chưa chạy. Bấm biểu tượng SubBridge trên màn hình nền, hoặc bấm đúp SubBridge.cmd trong thư mục SubBridge."
  },
  "retry": {
   "message": "Thử lại"
@@ -79,6 +79,47 @@
  },
  "cancel": {
   "message": "Hủy chờ"
+ },
+ "stop": {
+  "message": "Dừng"
+ },
+ "stoppedWork": {
+  "message": "Đã dừng. Tạo lại sẽ làm tiếp từ chỗ dở."
+ },
+ "learn": {
+  "message": "Học ngoại ngữ: bấm vào từ để xem nghĩa"
+ },
+ "autoPause": {
+  "message": "Tự dừng sau mỗi câu"
+ },
+ "savedWords": {
+  "message": "Từ đã lưu: $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "exportWords": {
+  "message": "Tải CSV"
+ },
+ "clearWords": {
+  "message": "Xóa hết"
+ },
+ "clearSure": {
+  "message": "Xóa hết từ đã lưu?"
+ },
+ "lookingUp": {
+  "message": "Đang tra nghĩa…"
+ },
+ "saveWord": {
+  "message": "Lưu từ"
+ },
+ "savedWord": {
+  "message": "Đã lưu"
+ },
+ "hearWord": {
+  "message": "Nghe"
  },
  "show": {
   "message": "Hiện phụ đề"

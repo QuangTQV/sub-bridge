@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, media
+from . import config, media, stop
 from .segment import sentence_end
 
 log = logging.getLogger("subbridge.dub")
@@ -257,7 +257,12 @@ def speech(spoken: list[dict], target: str, people: list[dict], folder: Path, ch
                 except Exception as problem:
                     failed.append(jobs[job])
                     error = problem
-                log.info("Đang tạo giọng đọc %s/%s câu", total - len(left) + n - len(failed), total)
+                try:
+                    log.info("Đang tạo giọng đọc %s/%s câu", total - len(left) + n - len(failed), total)
+                    stop.check()
+                except stop.Stopped:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                    raise
         if len(failed) == len(left):  # cả lượt không được câu nào thì lỗi thật, không phải chập chờn
             raise RuntimeError(f"Tạo giọng đọc lỗi ({type(error).__name__}), chạy lại sẽ làm tiếp phần còn thiếu") from error
         left, workers = failed, 1

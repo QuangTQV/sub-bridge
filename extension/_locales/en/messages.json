@@ -24,13 +24,13 @@
   "message": "Add this video to the subtitle queue"
  },
  "offline": {
-  "message": "Can't reach SubBridge. Start it with: python -m subbridge web"
+  "message": "Can't reach SubBridge. Open SubBridge on this computer first."
  },
  "oldServer": {
   "message": "SubBridge on this computer is outdated; update and restart it"
  },
  "offlineHelp": {
-  "message": "SubBridge isn't running. In the SubBridge folder, run:"
+  "message": "SubBridge isn't running. Click its desktop icon, or double-click SubBridge.cmd in the SubBridge folder."
  },
  "retry": {
   "message": "Try again"
@@ -79,6 +79,47 @@
  },
  "cancel": {
   "message": "Leave queue"
+ },
+ "stop": {
+  "message": "Stop"
+ },
+ "stoppedWork": {
+  "message": "Stopped. Create again to continue where it left off."
+ },
+ "learn": {
+  "message": "Learning: click a word to see its meaning"
+ },
+ "autoPause": {
+  "message": "Pause after every line"
+ },
+ "savedWords": {
+  "message": "Saved words: $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "exportWords": {
+  "message": "Download CSV"
+ },
+ "clearWords": {
+  "message": "Delete all"
+ },
+ "clearSure": {
+  "message": "Delete all saved words?"
+ },
+ "lookingUp": {
+  "message": "Looking it up…"
+ },
+ "saveWord": {
+  "message": "Save word"
+ },
+ "savedWord": {
+  "message": "Saved"
+ },
+ "hearWord": {
+  "message": "Listen"
  },
  "show": {
   "message": "Show subtitles"

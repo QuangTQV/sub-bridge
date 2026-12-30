@@ -21,13 +21,23 @@ function show(s, note = "") {
   $("create").textContent = t(s && s.job ? "again" : "create");
   $("made").hidden = !s || (!s.rows && !busy);
   $("edit").hidden = !s || !s.job; $("panel").hidden = $("download").hidden = !s || !s.rows;
-  $("cancel").hidden = !(busy && s.task.state === "queued");
+  $("cancel").hidden = !busy; $("cancel").textContent = t(busy && s.task.state === "running" ? "stop" : "cancel");
   $("offset").value = s ? (s.offset > 0 ? "+" : "") + s.offset + " s" : "0 s";
   $("earlier").disabled = $("later").disabled = !s || !s.rows;
   $("live").className = s && s.live ? "on" : ""; $("live").textContent = t(s && s.live ? "liveStop" : "live");
   $("live").disabled = !s || !reachable;
 }
 async function refresh(note) { show(await tell({do: "state"}), note); }
+
+async function countWords() {
+  const {words = []} = await chrome.storage.local.get("words");
+  $("words").hidden = !words.length; $("count").textContent = t("savedWords", words.length);
+  return words;
+}
+// Ô bắt đầu bằng = + - @ bị Excel hiểu là công thức, nên chặn bằng dấu nháy.
+const cell = x => { x = String(x || ""); return '"' + (/^[=+\-@\t]/.test(x) ? "'" + x : x).replace(/"/g, '""') + '"'; };
+const COLUMNS = ["word", "reading", "kind", "meaning", "note", "sentence", "translation", "link"];
+const csv = words => "\uFEFF" + [COLUMNS.join(","), ...words.map(w => COLUMNS.map(k => cell(w[k])).join(","))].join("\r\n");
 
 async function connect() {
   const r = await api("find", {url: "http://127.0.0.1/", to: ""});
@@ -46,7 +56,7 @@ async function main() {
   for (const id of ["to", "style", "note", "size", "bottom"]) { $(id).value = o[id]; }
   $("to").onchange = $("style").onchange = $("note").onchange = e => set({[e.target.id]: e.target.value});
   $("size").oninput = $("bottom").oninput = e => set({[e.target.id]: Number(e.target.value)});
-  for (const id of ["shown", "bilingual", "box", "speak", "review", "speakers", "music", "autoShow", "autoMake"]) { $(id).checked = o[id]; $(id).onchange = e => set({[id]: e.target.checked}); }
+  for (const id of ["shown", "bilingual", "box", "speak", "review", "speakers", "music", "autoShow", "autoMake", "learn", "autoPause"]) { $(id).checked = o[id]; $(id).onchange = e => set({[id]: e.target.checked}); }
   for (const r of document.querySelectorAll("[name=mode]")) { r.checked = r.value === o.mode; r.onchange = () => set({mode: r.value}); }
   $("server-url").value = o.server;
   $("server-url").onchange = async e => { await set({server: e.target.value.trim().replace(/\/+$/, "") || DEFAULTS.server}); await connect(); refresh(); };
@@ -79,6 +89,9 @@ async function main() {
       const r = await chrome.runtime.sendMessage({liveStart: {tab: tab.id, stream}}); refresh(r.ok ? "" : r.error);
     } catch (e) { refresh(String(e.message || e)); }
   };
+  $("export").onclick = async () => Object.assign(document.createElement("a"), {href: URL.createObjectURL(new Blob([csv(await countWords())], {type: "text/csv"})), download: "subbridge-words.csv"}).click();
+  $("clear").onclick = async () => { if (confirm(t("clearSure"))) { await chrome.storage.local.remove("words"); countWords(); } };
+  countWords();
   $("keys").onclick = () => chrome.tabs.create({url: "chrome://extensions/shortcuts"});
 
   await chrome.runtime.sendMessage({ensure: tab.id});

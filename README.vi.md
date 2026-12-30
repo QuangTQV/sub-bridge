@@ -49,12 +49,13 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - **Tìm lời bị che:** câu nói nhỏ, hoặc lời thoại nằm dưới nhạc và tiếng nổ, được dò ra và nghe lại riêng.
 - **Chỉ ra dòng đáng ngờ:** đánh dấu chỗ máy nghe không chắc hoặc có thể tự bịa, để bạn không phải soát cả phim.
 - **Dễ đọc:** ngắt dòng theo câu và theo nghĩa, hỗ trợ cả tiếng Nhật, Trung, Thái; rút gọn những dòng người xem đọc không kịp.
-- **Trình sửa phụ đề trên trình duyệt:** chỉnh giờ, tách, gộp, thêm, xóa, sửa câu gốc và bản dịch, hoàn tác, xem ngay trên video, nhờ AI dịch lại riêng một dòng. Dòng đã sửa tay được giữ nguyên khi dịch lại.
+- **Trình sửa phụ đề trên trình duyệt:** chỉnh giờ bằng cách gõ hoặc kéo trên sóng âm, tách, gộp, thêm, xóa, sửa câu gốc và bản dịch, hoàn tác, xem ngay trên video, nhờ AI dịch lại riêng một dòng. Dòng đã sửa tay được giữ nguyên khi dịch lại.
 - **Kiểu chữ tùy chỉnh:** font, cỡ, màu, viền, vị trí, xem trước đúng như khi gắn vào video.
 - **Nhiều kiểu đầu ra:** SRT, VTT, song ngữ, MKV có phụ đề bật tắt được, hoặc gắn thẳng vào hình với bốn kiểu chữ.
 - **Nhiều kiểu đầu vào:** file video, âm thanh, link video, `.srt`, `.vtt`, hoặc phụ đề có sẵn bên trong file MKV, MP4.
 - **Tiện ích cho Chrome và Edge:** phụ đề hiện ngay trên video đang xem, và phụ đề trực tiếp cho tab bất kỳ.
-- **Làm tiếp khi đứt giữa chừng:** phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
+- **Học ngoại ngữ:** bấm vào từ trong phụ đề để xem nghĩa đúng trong câu đó, tự dừng sau mỗi câu, lưu từ để đưa vào Anki hoặc Excel.
+- **Làm tiếp khi đứt giữa chừng:** dừng lúc nào cũng được rồi chạy tiếp sau; phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
 - **Không bắt buộc có API key:** dùng được Claude Code đã đăng nhập.
 
 ## Giao diện
@@ -120,6 +121,8 @@ Các lệnh bên dưới giả định môi trường ảo `.venv` đã được
 
 ### Trên trình duyệt
 
+Trên Windows, bấm đúp `SubBridge.cmd`. Trang **Cài đặt** có nút đặt biểu tượng lên màn hình nền, cho SubBridge chạy ngầm cùng Windows và tắt SubBridge. Hoặc chạy lệnh:
+
 ```bash
 python -m subbridge web
 ```
@@ -127,7 +130,7 @@ python -m subbridge web
 Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút ở góc trên bên phải. Khi chưa chọn, trang theo ngôn ngữ của trình duyệt.
 
 1. Mở http://127.0.0.1:8766, chọn file (hoặc dán link) và ngôn ngữ đích. Để trống ngôn ngữ đích nếu chỉ cần phụ đề tiếng gốc.
-2. Khi xử lý xong, xem thử và sửa trong [trình sửa](#trình-sửa-phụ-đề).
+2. Muốn hủy thì bấm **Dừng**; chạy lại đúng video đó sẽ làm tiếp từ bước đã lưu. Khi xử lý xong, xem thử và sửa trong [trình sửa](#trình-sửa-phụ-đề).
 3. Nếu xưng hô hoặc tên riêng chưa đúng, mở **Tên, xưng hô và thuật ngữ**, sửa rồi bấm **Dịch lại theo hồ sơ này**.
 4. Chỉnh **Kiểu chữ** nếu muốn gắn vào video, hoặc mở **Lồng tiếng** để chọn giọng, rồi tải kết quả.
 
@@ -149,6 +152,7 @@ Bấm vào một dòng để chọn, rồi dùng thanh công cụ. Mọi thay đ
 | Hoàn tác, Làm lại | `Ctrl+Z`, `Ctrl+Y` khi không ở trong ô chữ. Lịch sử xóa sau khi lưu |
 | Lưu | `Ctrl+S` |
 
+- **Sóng âm dưới video:** kéo mép khối để chỉnh giờ, kéo giữa khối để dời, bấm chỗ trống để tua, lăn chuột để thu phóng.
 - Nếu video đã dịch sang nhiều ngôn ngữ, bản dịch của các ngôn ngữ khác được dời theo. Dòng nào không còn khớp (bị tách, thêm hoặc sửa câu gốc) sẽ được dịch bù khi bạn chạy lại ngôn ngữ đó.
 - Trình duyệt không phát được định dạng của video (hay gặp với MKV) thì bấm **Tạo bản xem thử**. File gốc không đổi.
 - **Kiểu chữ** chỉ áp dụng khi gắn vào video. **Lưu làm kiểu mặc định** để dùng lại cho video khác với lựa chọn **Kiểu đã lưu** (`--look saved`).
@@ -214,7 +218,7 @@ Hiện phụ đề của SubBridge ngay trên video bạn đang xem. SubBridge p
 
 **Cài đặt** (Chrome hoặc Edge từ bản 116)
 
-1. Chạy SubBridge bằng `python -m subbridge web`.
+1. Mở SubBridge (bấm đúp `SubBridge.cmd`, hoặc chạy `python -m subbridge web`).
 2. Mở `chrome://extensions` (hoặc `edge://extensions`), bật **Chế độ dành cho nhà phát triển**.
 3. Bấm **Tải tiện ích đã giải nén** rồi chọn thư mục [extension](extension).
 
@@ -222,7 +226,7 @@ Hiện phụ đề của SubBridge ngay trên video bạn đang xem. SubBridge p
 
 | Chế độ | Làm gì | Khi nào dùng |
 | --- | --- | --- |
-| **Nhanh** | Lấy phụ đề sẵn có của video rồi dịch theo ngữ cảnh. Video không có phụ đề thì làm như chế độ Kỹ | Phần lớn video YouTube. Phim thử 12 phút mất 47 giây, những dòng đầu có sau 33 giây |
+| **Nhanh** | Lấy phụ đề sẵn có của video rồi dịch theo ngữ cảnh. Video không có phụ đề thì làm như chế độ Kỹ | Phần lớn video YouTube. Phim thử 12 phút mất 46 giây; bản dịch tạm của đoạn đang xem có sau 11 giây |
 | **Kỹ** | Tải video về máy và nghe lại, có thể phân biệt người nói | Phụ đề sẵn có quá kém hoặc không có. Riêng bước nghe phim thử mất khoảng 8 phút trên CPU 8 luồng |
 | **Phụ đề trực tiếp** | Nghe tab đang phát và dịch ngay. Khi thử, bản dịch tới sau lời nói khoảng 7 giây | Livestream, hoặc trang không tải được video. Kém chính xác hơn vì AI chưa biết câu sau |
 
@@ -231,20 +235,25 @@ Hiện phụ đề của SubBridge ngay trên video bạn đang xem. SubBridge p
 **Tiện lợi khi dùng**
 
 - **Trên YouTube:** có nút ngay trong trình phát để tạo, hiện hoặc ẩn phụ đề. Trên trang khác, bấm biểu tượng SubBridge trước.
-- **Trong lúc chờ:** dịch xong lô nào thì hiện lô đó.
+- **Trong lúc chờ:** đoạn đang xem được dịch tạm trước, rồi từng lô được thay bằng bản dịch đủ ngữ cảnh. Bấm **Dừng** trong cửa sổ tiện ích để hủy.
 - **Hàng đợi:** bấm chuột phải vào link video, chọn **Thêm video này vào hàng đợi phụ đề**.
 - **Mở lại video:** phụ đề đã làm tự hiện. Có thể bật tự tạo cho mọi video YouTube bạn mở; cách này tốn hạn mức AI nên mặc định tắt.
 - **Cách hiện:** song ngữ, cỡ chữ, nền, dời giờ. Kéo phụ đề lên xuống để đổi vị trí.
 - **Lời thoại:** tìm trong lời thoại, bấm một dòng để tua tới, hoặc chép tất cả.
-- **Đọc thành tiếng:** giọng của trình duyệt đọc bản dịch, tiếng gốc nhỏ lại.
+- **Đọc thành tiếng:** giọng của trình duyệt đọc bản dịch, tiếng gốc nhỏ lại. Trình duyệt phải có giọng cho ngôn ngữ đó: khi thử, Edge có giọng tiếng Việt còn Chrome thì không.
+- **Học ngoại ngữ:** bật **Học ngoại ngữ: bấm vào từ để xem nghĩa**. Video dừng lại, AI giải thích từ theo đúng nghĩa trong câu; bạn lưu được từ và tải tất cả về dạng CSV. **Tự dừng sau mỗi câu** để có thời gian đọc. Mỗi từ mới tốn một ít hạn mức AI.
+
+![Bấm vào một từ để xem nghĩa trong câu](docs/images/learning.png)
 - **File:** tải SRT, mở trình sửa đầy đủ, hoặc hiện file `.srt`, `.vtt` của bạn.
 
 | Phím tắt | Việc |
 | --- | --- |
-| `Alt+Shift+S` | Hiện hoặc ẩn phụ đề |
-| `Alt+Shift+C` | Tạo phụ đề |
-| `Alt+Shift+R` | Nghe lại câu vừa rồi |
-| `Alt+Shift+B` | Bật hoặc tắt song ngữ |
+| `Alt+S` | Hiện hoặc ẩn phụ đề |
+| `Alt+C` | Tạo phụ đề |
+| `Alt+Z` | Nghe lại câu vừa rồi |
+| `Alt+B` | Bật hoặc tắt song ngữ |
+
+Phím nào bấm không ăn thì có thể tiện ích khác đang dùng. Đổi ở **Tùy chọn khác → Phím tắt**.
 
 Chỉ dùng với video bạn được phép tải hoặc chép lời. Dịch vụ có khóa bản quyền như Netflix không được hỗ trợ.
 
@@ -379,9 +388,13 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | Cả phim: nghe, người nói, dịch Anh → Việt, đóng MKV, thuyết minh | Đã chạy thật trên Tears of Steel (12 phút). Máy tách ra 21 giọng cho khoảng 6 nhân vật, AI gom lại trong hồ sơ |
 | Trình sửa, kiểu chữ, cài đặt | Đã bấm thử bằng Edge chạy ẩn trên Windows, với video 57 giây và phụ đề 2.000 dòng |
 | Tải từ link | Đã chạy thật với một link file trực tiếp và một video YouTube |
-| Tiện ích: chế độ nhanh, lời thoại, cửa sổ tiện ích, toàn màn hình, phụ đề trực tiếp | Đã chạy trong Edge ẩn trên Windows với một phim YouTube và một trang trên máy; chưa thử Chrome |
-| Tiện ích: chế độ kỹ, hàng đợi | Chỉ có test tự động |
-| Tiện ích: đọc thành tiếng, menu chuột phải, phím tắt, kéo phụ đề | Chưa thử |
+| Dừng và làm tiếp, sóng âm, biểu tượng trên màn hình nền | Đã chạy trên Windows, sóng âm trong Edge ẩn. Tự chạy cùng Windows chưa thử với một lần đăng nhập thật |
+| Tiện ích: chế độ nhanh, lời thoại, cửa sổ tiện ích | Đã chạy trong Chrome và Edge ẩn trên Windows với một phim YouTube |
+| Tiện ích: toàn màn hình, phụ đề trực tiếp | Mới chạy trong Edge ẩn |
+| Tiện ích: chế độ kỹ, hàng đợi, dừng | Đã chạy với một trailer 52 giây |
+| Tiện ích: kéo phụ đề, tra từ, tự dừng sau mỗi câu | Đã chạy trong Chrome ẩn |
+| Tiện ích: đọc thành tiếng | Đã phát giọng và hạ tiếng gốc; chưa ai nghe để đánh giá |
+| Tiện ích: menu chuột phải, phím tắt | Đã chạy lệnh bằng sự kiện giả lập, chưa phải bấm chuột và gõ phím thật |
 | Phụ đề có sẵn trong file | Mới qua test tự động với MKV |
 | Nhạc có lời, video dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
@@ -418,6 +431,7 @@ python -m pytest -q
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Giao diện trên trình duyệt |
 | [settings.py](subbridge/settings.py) | Trang Cài đặt |
 | [extension.py](subbridge/extension.py), [live.py](subbridge/live.py) | Lệnh cho tiện ích, phụ đề trực tiếp |
+| [stop.py](subbridge/stop.py), [desktop.py](subbridge/desktop.py) | Dừng việc đang chạy, lối tắt trên Windows |
 | [extension/](extension) | Tiện ích Chrome và Edge |
 | [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Ngôn ngữ giao diện và phần tiếng Anh |
 

@@ -4,4 +4,4 @@ Set-Location $PSScriptRoot
 if (-not (Test-Path .venv)) { python -m venv .venv }
 .venv\Scripts\python -m pip install -q -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-Write-Host "Xong. Mo giao dien: .venv\Scripts\python -m subbridge web"
+Write-Host "Xong. Bam dup SubBridge.cmd de mo giao dien."

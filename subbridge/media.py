@@ -6,13 +6,15 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
+from . import stop
+
 TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")  # dạng ảnh (PGS, VobSub) không lấy ra chữ được
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _run(args: list, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-y", *map(str, args)], cwd=cwd,
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=QUIET)
+    return stop.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-y", *map(str, args)], cwd=cwd,
+                    text=True, encoding="utf-8", errors="replace")
 
 
 def probe(path: Path) -> dict:
@@ -155,3 +157,26 @@ def burn(source: Path, ass: Path, out: Path) -> Path:
     if done.returncode:
         raise RuntimeError("Gắn phụ đề vào video thất bại: " + done.stderr.strip()[-300:])
     return out
+
+
+PEAKS = 50  # số vạch sóng âm mỗi giây
+
+
+def peaks(source: Path) -> bytes:
+    """Độ to của tiếng, mỗi byte là 1/PEAKS giây, để vẽ sóng âm. Đọc cuốn chiếu nên phim dài không ngốn bộ nhớ."""
+    import numpy
+
+    step = 8000 // PEAKS
+    process = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(source), "-vn", "-ac", "1",
+                                "-ar", "8000", "-f", "s16le", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, creationflags=QUIET)
+    found = []
+    with process:
+        while data := process.stdout.read(step * 2 * 2000):
+            sound = numpy.abs(numpy.frombuffer(data[:len(data) // 2 * 2], numpy.int16).astype(numpy.float32))
+            found.append(numpy.pad(sound, (0, -len(sound) % step)).reshape(-1, step).max(axis=1))
+    if not found:
+        raise RuntimeError("File không có tiếng để vẽ sóng âm")
+    loud = numpy.concatenate(found)
+    top = max(float(numpy.percentile(loud, 99.5)), 1.0)
+    return (numpy.clip(loud / top, 0, 1) ** 0.6 * 255).astype(numpy.uint8).tobytes()

@@ -9,7 +9,7 @@ const say = text => { // báo xong thì tự ẩn, lỗi và tiến độ thì �
   clearTimeout(hide); $("state").textContent = tr(text);
   if (/^Đã /.test(text)) hide = setTimeout(() => { $("state").textContent = ""; }, 6000);
 };
-let seen = false, unsaved = () => false;
+let closed = false, seen = false, unsaved = () => false;
 
 async function call(url, body) {
   let r;
@@ -22,11 +22,14 @@ async function call(url, body) {
 async function job(url, body) { if (await call(url, body)) { seen = true; poll(); } }
 
 async function poll() {
+  if (closed) return;
   let s;
   try { s = await (await fetch("/status")).json(); } catch (e) { setTimeout(poll, 3000); return; }
   document.querySelectorAll("button.job").forEach(b => b.disabled = s.running);
+  $("stop").hidden = !s.running;
   if (s.running) { seen = true; say(s.name + ": " + s.message + "…"); setTimeout(poll, 1500); return; }
   const locked = $("rows"); if (locked) locked.inert = false;
+  if (s.stopped && seen) { seen = false; say("Đã dừng. Chạy lại sẽ làm tiếp từ chỗ dở."); return; }
   if (s.error && seen) say(tr("Lỗi: {} (chạy lại sẽ làm tiếp từ chỗ dở)", s.error));
   else if (seen) {
     seen = false;
@@ -36,6 +39,7 @@ async function poll() {
   }
 }
 
+$("stop").onclick = async () => { $("stop").disabled = true; if (await call("/stop", {})) say("Đang dừng…"); setTimeout(() => { $("stop").disabled = false; }, 3000); };
 $("language").onclick = async e => { if (e.target.value && await call("/language", {to: e.target.value})) location.reload(); };
 
 const form = $("new");
@@ -88,6 +92,12 @@ if (settings) {
     if (await call("/settings", changed)) { sessionStorage.saved = "1"; location.reload(); }
   };
   if (sessionStorage.saved) { delete sessionStorage.saved; say("Đã lưu, có hiệu lực ngay."); }
+  const windows = async (body, undo) => { const r = await call("/windows", body); if (r) say(decodeURIComponent(await r.text())); else if (undo) undo(); };
+  if ($("desktop")) {
+    $("desktop").onclick = () => windows({do: "desktop"});
+    $("startup").onchange = e => windows({do: "startup", on: e.target.checked}, () => { e.target.checked = !e.target.checked; });
+    $("quit").onclick = async () => { const r = await call("/quit", {}); if (r) { closed = true; document.body.replaceChildren(Object.assign(document.createElement("h2"), {textContent: tr("SubBridge đã tắt. Bạn có thể đóng trang này.")})); } };
+  }
   $("check").onclick = async () => {
     if (Object.keys(changed).length) { say("Hãy bấm Lưu trước khi thử."); return; }
     say("Đang gọi thử từng nguồn AI…");

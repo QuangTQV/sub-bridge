@@ -7,9 +7,12 @@ from . import config, fetch, pipeline
 
 
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
     config.load_env()
+    if sys.stdout is None:  # mở bằng biểu tượng (pythonw) thì không có cửa sổ, ghi ra file
+        sys.stdout = sys.stderr = (config.data_dir() / "subbridge.log").open("w", encoding="utf-8", buffering=1)
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     logging.getLogger("subbridge").setLevel(logging.INFO)
     parser = argparse.ArgumentParser(prog="subbridge", description="Tạo và dịch phụ đề")
@@ -38,12 +41,13 @@ def main() -> None:
     score.add_argument("reference", help="phụ đề chuẩn do người làm, cùng ngôn ngữ")
     web = sub.add_parser("web", help="giao diện trên trình duyệt")
     web.add_argument("--port", type=int, default=8766)
+    web.add_argument("--open", action="store_true", help="mở luôn trình duyệt")
     args = parser.parse_args()
 
     if args.command == "web":
         from . import web as server
 
-        server.serve(args.port)
+        server.serve(args.port, args.open)
         return
     if args.command == "eval":
         from . import evaluate, subtitles

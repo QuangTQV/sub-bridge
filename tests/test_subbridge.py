@@ -1,6 +1,8 @@
 import ast
 import json
+import os
 import re
+import sys
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -10,7 +12,7 @@ import httpx
 import numpy
 import pytest
 
-from subbridge import config, doubt, dub, evaluate, extension, fetch, i18n, live, llm, media, pipeline, segment, separate, settings, speakers, subtitles, transcribe, translate, web
+from subbridge import config, desktop, doubt, dub, evaluate, extension, fetch, i18n, live, llm, media, pipeline, segment, separate, settings, speakers, stop, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -1006,7 +1008,7 @@ def test_extension_creates_queues_and_finds_subtitles(tmp_path, monkeypatch):
         assert ask("create", url="https://x.y/2", to="vi").json() == {"queued": True}
         assert ask("create", url="https://x.y/3", to="vi").json() == {"queued": True}
         assert ask("find", url="https://x.y/3", to="vi").json()["task"]["position"] == 2
-        assert ask("cancel", url="https://x.y/3").status_code == 200 and ask("cancel", url="https://x.y/1").status_code == 409
+        assert ask("cancel", url="https://x.y/3").status_code == 200
         task = wait_for(lambda: (t := ask("find", url="https://x.y/1", to="vi").json()["task"])["id"] and t)
         wait_for(lambda: ask("track", id=task["id"], to="vi").json()["rows"])
         part = ask("track", id=task["id"], to="vi").json()
@@ -1089,3 +1091,117 @@ def test_extension_texts_exist_in_both_languages():
     assert vi.keys() == en.keys() and used <= en.keys()
     assert not any(VIETNAMESE.search(m["message"]) for m in en.values())
     assert len(en["description"]["message"]) <= 132 and len(vi["description"]["message"]) <= 132  # giới hạn của cửa hàng Chrome
+
+
+def test_a_running_job_can_be_stopped_and_resumed(tmp_path, monkeypatch):
+    started = threading.Event()
+
+    def slow(system, user):
+        started.set()
+        stop.run([sys.executable, "-c", "import time; time.sleep(60)"])
+        return fake_ai(system, user)
+
+    srt = three_lines(tmp_path, monkeypatch, slow)
+    monkeypatch.setattr(fetch, "captions", lambda url, language: (srt, "en"))
+    monkeypatch.setattr(pipeline, "draft", lambda *a: None)
+    extension.TASKS.clear()
+    server, url = serve()
+    head = {"X-Token": web.TOKEN}
+    ask = lambda path, **body: httpx.post(f"{url}/{path}", json=body, headers=head, timeout=20)
+    try:
+        assert ask("stop").status_code == 409
+        ask("ext/create", url="https://x.y/5", to="vi")
+        assert started.wait(5) and ask("quit").status_code == 409
+        before = time.time()
+        assert ask("ext/cancel", url="https://x.y/5").status_code == 202
+        wait_for(lambda: not web.STATE["running"])
+        assert time.time() - before < 5 and web.STATE["stopped"] and not web.STATE["error"]
+        assert ask("ext/find", url="https://x.y/5", to="vi").json()["task"] is None
+        monkeypatch.setattr(llm, "complete", fake_ai)
+        ask("ext/create", url="https://x.y/5", to="vi")
+        wait_for(lambda: ask("ext/find", url="https://x.y/5", to="vi").json()["job"])
+        wait_for(lambda: not web.STATE["running"])
+        assert not web.STATE["stopped"]
+    finally:
+        server.shutdown()
+
+
+def test_stop_only_reaches_the_background_worker():
+    stop.end()
+    assert not stop.request()
+    stop.begin()
+    try:
+        seen = []
+        assert stop.request()
+        other = threading.Thread(target=lambda: seen.append(stop.check()))
+        other.start(); other.join()
+        assert seen == [None]
+        with pytest.raises(stop.Stopped):
+            stop.check()
+    finally:
+        stop.begin()
+        stop.end()
+    assert stop.run([sys.executable, "-c", "print(input())"], input="chào", text=True, encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"}).stdout.strip() == "chào"
+
+
+def test_draft_shows_the_part_being_watched_first(tmp_path, monkeypatch):
+    srt = three_lines(tmp_path, monkeypatch)
+    pipeline.load_cues(srt, pipeline.job_dir(pipeline.job_id(srt)), "en")
+    ident = pipeline.job_id(srt)
+    pipeline.draft(srt, "vi", "natural", "", 3.5, 1)
+    assert [r["text"] for r in extension.track(ident, "vi")["rows"]] == ["", "T:three", ""]
+    pipeline.make(srt, "vi")
+    monkeypatch.setattr(llm, "complete", lambda system, user: '{"0": "x"}')
+    assert [r["text"] for r in extension.track(ident, "vi")["rows"]] == ["T:one two", "T:three", "T:five"]  # bản chính thay bản tạm
+
+
+def test_explains_a_word_once_per_sentence(monkeypatch):
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda system, user: asked.append(user) or '{"word": "freak out", "meaning": "hoảng sợ"}')
+    extension.MEANINGS.clear()
+    for _ in range(2):
+        found = extension.explain("freaked", "I'm freaked out.", "Anh hoảng.", "vi")
+    assert found["meaning"] == "hoảng sợ" and found["note"] == "" and len(asked) == 1
+    with pytest.raises(ValueError):
+        extension.explain("  ", "", "", "vi")
+
+
+def test_peaks_follow_the_sound(tmp_path):
+    import wave
+    path = tmp_path / "a.wav"
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 8000, 0, "NONE", ""))
+        out.writeframes(numpy.zeros(8000, numpy.int16).tobytes() + numpy.full(8000, 9000, numpy.int16).tobytes())
+    found = numpy.frombuffer(media.peaks(path), numpy.uint8)
+    assert abs(len(found) - 2 * media.PEAKS) <= 1 and found[:45].max() < 60 and found[55:95].min() > 200
+
+
+@pytest.mark.skipif(os.name != "nt", reason="chỉ có trên Windows")
+def test_shortcuts_are_created_where_asked(tmp_path, monkeypatch):
+    folder = tmp_path / "bàn 'làm' việc"
+    folder.mkdir()
+    monkeypatch.setattr(config, "ROOT", folder)
+    link = desktop.create(folder, True)
+    data = link.read_bytes()
+    for part in ("-m subbridge web --open", "pythonw.exe", "bàn 'làm' việc"):
+        assert part.encode("utf-16-le") in data, part
+    monkeypatch.setattr(desktop, "_startup", lambda: folder)
+    assert desktop.starts_with_windows()
+    desktop.start_with_windows(False)
+    assert not desktop.starts_with_windows()
+
+
+def test_quit_and_second_start(monkeypatch, capsys):
+    server = web.Server(("127.0.0.1", 0), web.Handler)
+    port = server.server_port
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    opened = []
+    monkeypatch.setattr(web.webbrowser, "open", opened.append)
+    web.serve(port, True)  # đang chạy sẵn: chỉ mở trang, không chạy thêm bản nữa
+    assert opened == [f"http://127.0.0.1:{port}"]
+    assert httpx.post(f"http://127.0.0.1:{port}/quit", json={}).status_code == 403
+    assert httpx.post(f"http://127.0.0.1:{port}/quit", json={}, headers={"X-Token": web.TOKEN}).status_code == 200
+    thread.join(5)
+    assert not thread.is_alive()
+    server.server_close()

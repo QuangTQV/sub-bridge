@@ -4,7 +4,7 @@ import logging
 import wave
 from pathlib import Path
 
-from . import config, media, speakers
+from . import config, media, speakers, stop
 
 log = logging.getLogger("subbridge.separate")
 MODEL = "UVR_MDXNET_9482.onnx"
@@ -44,16 +44,17 @@ def spoken(source: Path, spans: list[tuple[float, float]]) -> list[tuple]:
     for start, end in spans:
         at = start
         while at < end:
-            stop = min(end, at + CHUNK)
+            stop.check()
+            until = min(end, at + CHUNK)
             first = max(0.0, at - EDGE)
-            samples = media.clip(source, first, stop + EDGE, RATE, 2)
+            samples = media.clip(source, first, until + EDGE, RATE, 2)
             if samples.shape[1] > RATE // 2:
                 voice = _to_16k(process(samples))
                 for part in get_speech_timestamps(voice, options):
-                    a, b = max(at, first + part["start"] / 16000), min(stop, first + part["end"] / 16000)
+                    a, b = max(at, first + part["start"] / 16000), min(until, first + part["end"] / 16000)
                     if b - a >= 0.3:
                         found.append((round(a, 3), round(b, 3), voice[int((a - first) * 16000):int((b - first) * 16000)]))
-            before, done, at = done, done + stop - at, stop
+            before, done, at = done, done + until - at, until
             if int(10 * done / total) > int(10 * before / total):
                 log.info("Đang tìm lời bị nhạc và tiếng động che %s%%", int(100 * done / total))
     return found
@@ -92,6 +93,7 @@ def vocals(source: Path, out: Path | None, rest: Path | None = None) -> Path | N
                 left_over = wave.open(str(rest), "wb")
                 left_over.setparams((1, 2, RATE, 0, "NONE", ""))
             for start in range(0, total, CHUNK * RATE):
+                stop.check()
                 first = max(0, start - EDGE * RATE)
                 last = min(total, start + (CHUNK + EDGE) * RATE)
                 reader.setpos(first)

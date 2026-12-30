@@ -4,19 +4,23 @@
   window.subbridge = true;
   const YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
   let o = {...DEFAULTS}, video = null, page = "", rows = [], job = null, task = null, translated = false, offset = 0;
-  let live = null, shownKey = "", current = -1, lastPoll = 0, polling = false, version = "", spoken = -1, problem = "", loaded = "";
+  let live = null, shownKey = "", current = -1, lastPoll = 0, polling = false, version = "", spoken = -1, problem = "", loaded = "", stopped = -1;
 
   // --- khung hiển thị ---
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const host = make("div"), root = host.attachShadow({mode: "open"});
   host.style.cssText = "all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none";
   const style = make("style", {textContent: `
-    #subs,#chip,#panel{font-family:"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
+    #subs,#chip,#panel,#card{font-family:"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
     #subs{position:fixed;text-align:center;pointer-events:none;line-height:1.35}
     #subs div{display:inline-block;max-width:92%;white-space:pre-wrap;color:#fff;font-weight:600;padding:.12em .5em;border-radius:.25em;pointer-events:auto;cursor:ns-resize;
       user-select:text;text-shadow:0 0 .12em #000,0 0 .12em #000,0 .05em .15em #000}
     #subs.box div{background:rgba(0,0,0,.72);text-shadow:none}
     #subs .src{font-size:.72em;font-weight:400;opacity:.9} #subs .wait{opacity:.75;font-style:italic}
+    #subs .w{cursor:pointer;border-radius:.2em} #subs .w:hover{background:#2f55d4}
+    #card{position:fixed;width:min(340px,90vw);background:#fff;color:#1c2130;font-size:14px;line-height:1.45;padding:12px 14px;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.35);pointer-events:auto}
+    #card b{font-size:17px} #card small{color:#6a7288;margin-left:6px} #card p{margin:6px 0} #card .note{color:#4d566e;font-size:13px}
+    #card button{font:inherit;color:inherit;background:#fff;border:1px solid #cdd3e0;border-radius:7px;padding:4px 10px;margin:4px 6px 0 0;cursor:pointer} #card button:disabled{opacity:.55;cursor:default}
     #chip{position:fixed;max-width:min(420px,80vw);background:rgba(20,24,36,.92);color:#fff;font-size:13px;line-height:1.4;padding:7px 12px;border-radius:8px}
     #panel{position:fixed;right:12px;top:70px;width:min(360px,90vw);height:min(70vh,620px);display:flex;flex-direction:column;background:#fff;color:#1c2130;font-size:14px;
       border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.35);pointer-events:auto;overflow:hidden}
@@ -25,14 +29,14 @@
     #list{overflow:auto;flex:1} #list button{display:block;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid #f0f2f7;padding:7px 12px}
     #list button:hover{background:#f3f5fb} #list button.now{background:#e6ecff} #list time{color:#6a7288;font-size:12px;margin-right:6px} #list small{display:block;color:#6a7288}
     [hidden]{display:none!important}`});
-  const subs = make("div", {id: "subs"}), chip = make("div", {id: "chip", hidden: true}), panel = make("div", {id: "panel", hidden: true});
+  const subs = make("div", {id: "subs"}), chip = make("div", {id: "chip", hidden: true}), panel = make("div", {id: "panel", hidden: true}), card = make("div", {id: "card", hidden: true});
   chip.setAttribute("role", "status");
   const search = make("input", {type: "search", placeholder: t("searchLines")}), list = make("div", {id: "list"});
   search.setAttribute("aria-label", t("searchLines"));
   panel.append(make("header", {}, search, make("button", {textContent: t("copy"), onclick: copyAll}), make("button", {textContent: "✕", title: t("close"), onclick: () => { panel.hidden = true; }})), list);
-  root.append(style, subs, chip, panel);
+  root.append(style, subs, chip, panel, card);
   // Trang có phím tắt riêng (YouTube) không được nhận phím gõ trong ô tìm.
-  for (const name of ["keydown", "keyup", "keypress"]) panel.addEventListener(name, e => e.stopPropagation());
+  for (const name of ["keydown", "keyup", "keypress"]) for (const box of [panel, card]) box.addEventListener(name, e => { e.stopPropagation(); if (name === "keydown" && e.key === "Escape") box === card ? closeCard() : (panel.hidden = true); });
 
   let chipTimer;
   function say(text, stay = false) {
@@ -57,16 +61,51 @@
     subs.hidden = !visible; if (!visible) return;
     Object.assign(subs.style, {left: r.left + "px", width: r.width + "px", bottom: (innerHeight - r.bottom + r.height * o.bottom / 100) + "px",
       fontSize: Math.max(12, Math.min(r.width / 32, r.height / 16) * o.size / 100) + "px"});
+    if (!card.hidden) Object.assign(card.style, {left: Math.max(8, Math.min(innerWidth - card.offsetWidth - 8, cardAt - card.offsetWidth / 2)) + "px", top: Math.max(8, subs.getBoundingClientRect().top - card.offsetHeight - 10) + "px"});
     Object.assign(chip.style, {left: Math.max(8, r.left + 12) + "px", top: Math.max(8, r.top + 12) + "px"});
   }
   let drag = null;
   subs.addEventListener("pointerdown", e => { drag = {y: e.clientY, bottom: o.bottom}; e.target.setPointerCapture(e.pointerId); });
   subs.addEventListener("pointermove", e => {
     if (!drag || !video) return;
+    if (Math.abs(e.clientY - drag.y) > 3) drag.moved = true;
+    if (!drag.moved) return;
     o.bottom = Math.max(0, Math.min(88, Math.round(drag.bottom + 100 * (drag.y - e.clientY) / video.getBoundingClientRect().height))); place();
   });
-  subs.addEventListener("pointerup", () => { if (drag && drag.bottom !== o.bottom) chrome.storage.local.set({bottom: o.bottom}); drag = null; });
-  subs.addEventListener("click", e => e.stopPropagation());
+  let dragged = false;
+  subs.addEventListener("pointerup", () => { dragged = !!(drag && drag.moved); if (drag && drag.bottom !== o.bottom) chrome.storage.local.set({bottom: o.bottom}); drag = null; });
+  subs.addEventListener("pointercancel", () => { drag = null; });
+  subs.addEventListener("click", e => { e.stopPropagation(); if (!dragged && e.target.className === "w") lookUp(e.target); });
+
+  // --- học ngoại ngữ: bấm vào từ để xem nghĩa trong câu ---
+  const words = text => {
+    try { return [...new Intl.Segmenter((job && job.language) || undefined, {granularity: "word"}).segment(text)].map(s => s.isWordLike ? make("span", {className: "w", textContent: s.segment}) : s.segment); }
+    catch (e) { return text.split(/(\s+)/).map(s => s.trim() ? make("span", {className: "w", textContent: s}) : s); }
+  };
+  let cardAt = 0, resume = false, looking = 0;
+  function closeCard() { card.hidden = true; looking++; if (resume && video) video.play(); resume = false; }
+  async function lookUp(span) {
+    const word = span.textContent, line = span.parentNode.textContent, row = (live ? live.rows : rows).find(r => (r.source || r.text) === line) || {}, mine = ++looking;
+    const box = span.getBoundingClientRect(); cardAt = box.left + box.width / 2;
+    if (!video.paused) { resume = true; video.pause(); }
+    const link = YOUTUBE && new URL(location.href).searchParams.get("v") ? `https://youtu.be/${new URL(location.href).searchParams.get("v")}?t=${Math.floor(video.currentTime)}` : page;
+    const shut = make("button", {textContent: t("close"), onclick: closeCard});
+    card.replaceChildren(make("b", {textContent: word}), make("p", {textContent: t("lookingUp")}), shut); card.hidden = false; place();
+    const r = await api("explain", {word, sentence: line, translation: row.source ? row.text : "", to: o.to});
+    if (mine !== looking) return;
+    if (!r || !r.ok) { card.replaceChildren(make("b", {textContent: word}), make("p", {textContent: r ? r.error : t("offline")}), shut); return place(); }
+    const d = r.data, save = make("button", {textContent: t("saveWord"), onclick: async () => {
+      save.disabled = true;
+      const {words = []} = await chrome.storage.local.get("words"), name = d.word || word;
+      if (!words.some(w => w.word === name && w.sentence === line)) await chrome.storage.local.set({words: [...words, {...d, word: name, sentence: line, translation: row.source ? row.text : "", link}]});
+      save.textContent = t("savedWord");
+    }});
+    card.replaceChildren(make("b", {textContent: d.word || word}), make("small", {textContent: [d.reading, d.kind].filter(Boolean).join(" · ")}), make("p", {textContent: d.meaning}),
+      ...(d.note ? [make("p", {className: "note", textContent: d.note})] : []), save, make("button", {textContent: t("hearWord"), onclick: () => {
+        const u = new SpeechSynthesisUtterance(word), code = (job && job.language) || ""; u.lang = code; u.voice = speechSynthesis.getVoices().find(v => code && v.lang.toLowerCase().startsWith(code.split("-")[0].toLowerCase())) || null; speechSynthesis.cancel(); speechSynthesis.speak(u);
+      }}), shut);
+    place();
+  }
 
   // --- vẽ phụ đề ---
   function indexAt(at) {
@@ -74,14 +113,14 @@
     while (low <= high) { const mid = (low + high) >> 1; if (rows[mid].start <= at) { found = mid; low = mid + 1; } else high = mid - 1; }
     return found >= 0 && at < rows[found].end ? found : -1;
   }
-  function paint(key, lines) {
+  function paint(key, lines, plain = false) { // plain: dòng chính là tiếng gốc, không phải bản dịch
     if (key === shownKey) return;
     shownKey = key; subs.className = o.box ? "box" : "";
-    subs.replaceChildren(...lines.flatMap(([text, kind], i) => [...(i ? [make("br")] : []), make("div", {textContent: text, className: kind})]));
+    subs.replaceChildren(...lines.flatMap(([text, kind], i) => [...(i ? [make("br")] : []), make("div", {className: kind}, ...(o.learn && kind !== "" || o.learn && plain ? words(text) : [text]))]));
   }
   function linesOf(row) {
     if (!row.text) return row.source ? [[row.source, "wait"]] : [];
-    return [[row.text, ""], ...(o.bilingual && row.source && row.source !== row.text ? [[row.source, "src"]] : [])];
+    return [[row.text, ""], ...((o.bilingual || o.learn) && row.source && row.source !== row.text ? [[row.source, "src"]] : [])];
   }
   function draw() {
     const ad = YOUTUBE && document.querySelector(".ad-showing");
@@ -90,7 +129,7 @@
     if (live) {
       // Bản dịch về sau câu gốc vài giây: đã có câu dịch thì chỉ hiện câu dịch, khỏi nhảy qua lại.
       const all = live.rows.filter(r => Date.now() < r.until), done = all.filter(r => r.text), fresh = (done.length ? done : all).slice(-2);
-      return paint(JSON.stringify([fresh.map(r => [r.id, r.text]), o.bilingual, o.box]), fresh.flatMap(linesOf));
+      return paint(JSON.stringify([fresh.map(r => [r.id, r.text]), o.bilingual, o.box, o.learn]), fresh.flatMap(linesOf));
     }
     const i = indexAt(video.currentTime - offset);
     if (i !== current) {
@@ -98,7 +137,8 @@
       if (!panel.hidden) mark();
     }
     if (i < 0) return paint("", []);
-    paint(`${i} ${rows[i].text} ${o.bilingual} ${o.box}`, linesOf(rows[i]));
+    paint(`${i} ${rows[i].text} ${o.bilingual} ${o.box} ${o.learn}`, linesOf(rows[i]), !rows[i].source || rows[i].source === rows[i].text);
+    if (o.autoPause && !video.paused && stopped !== i && rows[i].end - (video.currentTime - offset) < .15 * video.playbackRate) { stopped = i; video.pause(); }
     if (o.speak && !video.paused && spoken !== i) { spoken = i; read(rows[i]); }
   }
 
@@ -186,6 +226,7 @@
         if (task.id) await fetchTrack(task.id, false);
         return;
       }
+      if (before && (before.state === "running" || before.state === "queued") && !task) say(t("stoppedWork"));
       if (before && before.state !== "done" && task) say(task.state === "done" ? t("ready") : t("failed", task.error), task.state === "error");
       const found = r.data.job;
       if (found && (o.autoShow || before || force)) {
@@ -199,7 +240,7 @@
   async function create() {
     if (task && (task.state === "queued" || task.state === "running")) return {ok: true};
     loaded = ""; say("SubBridge: " + t("starting"), true);
-    const r = await api("create", {url: page, ...requestOf(o)});
+    const r = await api("create", {url: page, at: video ? video.currentTime : 0, ...requestOf(o)});
     if (!r || !r.ok) { problem = r ? r.error : t("offline"); say(problem); return r; }
     task = {state: r.data.queued ? "queued" : "running", id: "", message: ""};
     if (!o.shown) chrome.storage.local.set({shown: true});
@@ -288,7 +329,7 @@
   // --- vòng chính ---
   const address = () => location.href.split("#")[0];
   function moved() { // YouTube đổi video mà không tải lại trang
-    page = address(); rows = []; job = task = null; version = problem = loaded = ""; offset = 0; current = -1; shownKey = ""; translated = false;
+    page = address(); rows = []; job = task = null; version = problem = loaded = ""; offset = 0; current = stopped = -1; shownKey = ""; translated = false; resume = false; closeCard();
     hush(); say(""); fillPanel(); nativeTrack(); button();
   }
   const watching = () => !YOUTUBE || /^\/(watch|shorts\/|embed\/|live\/)/.test(location.pathname);
@@ -297,7 +338,7 @@
     const id = YOUTUBE ? new URL(location.href).searchParams.get("v") || location.pathname : address();
     if (id !== sameVideo) { sameVideo = id; moved(); lastPoll = 0; }
     const found = biggest();
-    if (found !== video) { video = found; if (video) video.addEventListener("seeking", hush); }
+    if (found !== video) { video = found; if (video) video.addEventListener("seeking", () => { hush(); stopped = -1; }); }
     if (!video || !watching()) return;
     button();
     const busy = task && (task.state === "queued" || task.state === "running");

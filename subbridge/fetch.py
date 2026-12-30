@@ -9,7 +9,7 @@ from pathlib import Path
 
 import imageio_ffmpeg
 
-from . import config, pipeline, segment, subtitles, translate
+from . import config, pipeline, segment, stop, subtitles, translate
 
 log = logging.getLogger("subbridge.fetch")
 
@@ -141,6 +141,7 @@ def download(url: str) -> Path:
     shown = [-10]
 
     def progress(state):
+        stop.check()
         total = state.get("total_bytes") or state.get("total_bytes_estimate")
         percent = int(100 * state.get("downloaded_bytes", 0) / total) if total else 0
         if percent >= shown[0] + 10 or percent < shown[0]:

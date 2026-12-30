@@ -6,13 +6,12 @@ import logging
 import re
 import shlex
 import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, stop
 
 log = logging.getLogger("subbridge.llm")
 
@@ -96,9 +95,7 @@ def _run_cli(name: str, args: list[str], prompt: str, output: str = "", images: 
     with tempfile.TemporaryDirectory() as scratch:
         for n, image in enumerate(images):
             (Path(scratch) / f"{n}.jpg").write_bytes(image)
-        done = subprocess.run([program, *args], input=prompt, cwd=scratch, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=900,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        done = stop.run([program, *args], input=prompt, cwd=scratch, text=True, encoding="utf-8", errors="replace", timeout=900)
         if done.returncode:
             log.warning("%s thoát mã %s (chưa đăng nhập hoặc hết hạn mức?)", name, done.returncode)
             return None

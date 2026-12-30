@@ -52,12 +52,13 @@ An example from a scene where a grandfather and grandson are fishing, translated
 - **Finds buried speech:** quiet lines, and lines under music or explosions, are detected and transcribed again separately.
 - **Flags doubtful lines:** marks places where the transcription is uncertain or possibly invented, so you don't have to check the whole film.
 - **Stays readable:** breaks lines by sentence and meaning, including Japanese, Chinese and Thai, and shortens lines that go by too fast to read.
-- **Full subtitle editor in the browser:** change timing, split, merge, add, delete, edit source and translation, undo, preview on the video, and have the AI retranslate a single line. Hand-edited lines survive retranslation.
+- **Full subtitle editor in the browser:** change timing by typing or by dragging on a waveform, split, merge, add, delete, edit source and translation, undo, preview on the video, and have the AI retranslate a single line. Hand-edited lines survive retranslation.
 - **Custom subtitle styles:** font, size, color, outline and position, with a preview rendered exactly as it will be burned in.
 - **Many outputs:** SRT, VTT, bilingual, MKV with switchable subtitles, or burned in with four built-in styles.
 - **Many inputs:** video, audio, video links, `.srt`, `.vtt`, or subtitles already embedded in an MKV or MP4 file.
 - **Browser extension** for Chrome and Edge: subtitles on top of the video you are watching, plus live subtitles for any tab.
-- **Resumes after interruptions:** long films are transcribed in 10-minute parts and saved after each one.
+- **Language learning:** click a word in the subtitles to see what it means in that sentence, pause after every line, and save words for Anki or Excel.
+- **Resumes after interruptions:** stop at any time and continue later. Long films are transcribed in 10-minute parts and saved after each one.
 - **No API key required:** works with a signed-in Claude Code.
 
 ## Screenshots
@@ -123,12 +124,14 @@ The commands below assume the `.venv` virtual environment is active.
 
 ### In the browser
 
+On Windows, double-click `SubBridge.cmd`. **Settings** in the web interface can add a desktop icon, start SubBridge in the background with Windows, and quit it. Or run:
+
 ```bash
 python -m subbridge web
 ```
 
 1. Open http://127.0.0.1:8766, choose a file (or paste a link) and a target language in **Translate to**. Leave it empty if you only need subtitles in the original language. Then press **Create subtitles**.
-2. When processing finishes, review and fix the result in the [editor](#subtitle-editor).
+2. To cancel, press **Stop**; running the same video again continues from the last saved step. When processing finishes, review and fix the result in the [editor](#subtitle-editor).
 3. If forms of address or names are wrong, open **Names, address and terminology**, edit it and press **Retranslate with this profile**.
 4. Adjust **Style for burned-in subtitles** if you plan to burn the subtitles in, or open **Dubbing** to choose voices. Then download the results.
 
@@ -150,6 +153,7 @@ Click a line to select it, then use the toolbar. Changes take effect only after 
 | **Undo**, **Redo** | `Ctrl+Z`, `Ctrl+Y` when the cursor is not in a text box. History is cleared on save |
 | **Save** | `Ctrl+S` |
 
+- **Waveform under the video:** drag the edge of a block to change its timing, drag the middle to move it, click empty space to seek, and scroll to zoom.
 - If a video has translations in several languages, the others are kept in step with your edits. Lines that no longer match (split, added, or with a changed source) are translated again the next time you run that language.
 - If the browser can't play the video format (common with MKV), press **Create preview copy**. The original file is not changed.
 - Styles apply only to burned-in subtitles. **Save as default** lets you reuse a style on other videos through **Saved style** or `--look saved`.
@@ -215,7 +219,7 @@ Shows SubBridge subtitles directly on the video you are watching. SubBridge must
 
 **Install** (Chrome or Edge 116 and later)
 
-1. Start SubBridge with `python -m subbridge web`.
+1. Start SubBridge (double-click `SubBridge.cmd`, or run `python -m subbridge web`).
 2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Press **Load unpacked** and choose the [extension](extension) folder.
 
@@ -223,7 +227,7 @@ Shows SubBridge subtitles directly on the video you are watching. SubBridge must
 
 | Mode | What it does | When to use it |
 | --- | --- | --- |
-| **Quick** | Reads the video's own subtitles and translates them with full context. If there are none, it works like Thorough | Most YouTube videos. The 12-minute test film took 47 seconds, with the first lines after 33 |
+| **Quick** | Reads the video's own subtitles and translates them with full context. If there are none, it works like Thorough | Most YouTube videos. The 12-minute test film took 46 seconds; a draft of the part being watched appeared after 11 |
 | **Thorough** | Downloads the video and transcribes it, optionally telling speakers apart | Poor or missing subtitles. The test film needed about 8 minutes to transcribe on an 8-thread CPU |
 | **Live subtitles** | Listens to the tab and translates as it plays. In a test, translations arrived about 7 seconds after the speech | Livestreams, or pages whose video can't be downloaded. Less accurate, because the AI doesn't know what comes next |
 
@@ -232,20 +236,25 @@ Shows SubBridge subtitles directly on the video you are watching. SubBridge must
 **Conveniences**
 
 - **On YouTube:** a button inside the player creates, shows or hides subtitles. On other sites, click the SubBridge icon first.
-- **While you wait:** translated lines appear as soon as each batch is ready.
+- **While you wait:** the part you are watching gets a quick draft first, then lines are replaced by the full-context translation as each batch is ready. **Stop** in the popup cancels the job.
 - **Queue:** right-click a video link and choose **Add this video to the subtitle queue**.
 - **Reopening a video:** finished subtitles appear by themselves. You can also have them created for every YouTube video you open; this uses AI quota and is off by default.
 - **Display:** bilingual, size, background, timing shift. Drag the subtitles up or down to move them.
 - **Transcript:** search the lines, click one to jump to it, or copy everything.
-- **Read aloud:** a browser voice reads the translation while the original audio is lowered.
+- **Read aloud:** a browser voice reads the translation while the original audio is lowered. It needs a voice for that language: in our test Edge had Vietnamese voices and Chrome did not.
+- **Learning:** turn on **Learning: click a word to see its meaning**. The video pauses, the AI explains the word as used in that sentence, and you can save it and download all saved words as CSV. **Pause after every line** gives you time to read. Each new word uses a little AI quota.
+
+![Clicking a word shows its meaning in the sentence, here explained in Vietnamese](docs/images/learning.png)
 - **Files:** download the SRT, open the full editor, or show an `.srt` or `.vtt` file of your own.
 
 | Shortcut | Action |
 | --- | --- |
-| `Alt+Shift+S` | Show or hide subtitles |
-| `Alt+Shift+C` | Create subtitles |
-| `Alt+Shift+R` | Replay the last line |
-| `Alt+Shift+B` | Bilingual on or off |
+| `Alt+S` | Show or hide subtitles |
+| `Alt+C` | Create subtitles |
+| `Alt+Z` | Replay the last line |
+| `Alt+B` | Bilingual on or off |
+
+If a shortcut does nothing, another extension may already use it. Change it under **More options → Keyboard shortcuts**.
 
 Only use it with videos you are allowed to download or transcribe. DRM-protected services such as Netflix are not supported.
 
@@ -380,9 +389,13 @@ The command reports the word error rate, how many subtitles start on time, and h
 | A whole film: recognition, speakers, English → Vietnamese, MKV, voice-over | Run on Tears of Steel (12 minutes). It found 21 voices for about 6 characters, which the AI grouped in the profile |
 | Editor, styles, settings | Clicked through in headless Edge on Windows, with a 57-second video and a 2,000-line subtitle file |
 | Downloading from links | Run with one direct file link and one YouTube video |
-| Browser extension: quick mode, transcript, popup, fullscreen, live subtitles | Run in headless Edge on Windows with one YouTube film and one local page; not yet in Chrome |
-| Browser extension: thorough mode, queue | Automated tests only |
-| Browser extension: read aloud, right-click menu, keyboard shortcuts, dragging | Untested |
+| Stop and resume, waveform, desktop shortcut | Run on Windows, waveform in headless Edge. Starting with Windows was not tested with a real sign-in |
+| Browser extension: quick mode, transcript, popup | Run in headless Chrome and Edge on Windows with one YouTube film |
+| Browser extension: fullscreen, live subtitles | Run in headless Edge only |
+| Browser extension: thorough mode, queue, stopping | Run with a 52-second trailer |
+| Browser extension: dragging, word meanings, pause after every line | Run in headless Chrome |
+| Browser extension: read aloud | Speech started and the original audio was lowered; nobody has judged how it sounds |
+| Browser extension: right-click menu, keyboard shortcuts | Commands run by simulated events, not by real clicks and key presses |
 | Embedded subtitles | Automated test with MKV only |
 | Songs with lyrics, videos several hours long | Untested |
 | Codex, API keys, local models | Untested |
@@ -419,6 +432,7 @@ python -m pytest -q
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Browser interface |
 | [settings.py](subbridge/settings.py) | Settings page |
 | [extension.py](subbridge/extension.py), [live.py](subbridge/live.py) | Commands for the extension, live subtitles |
+| [stop.py](subbridge/stop.py), [desktop.py](subbridge/desktop.py) | Stops running work, Windows shortcuts |
 | [extension/](extension) | Chrome and Edge extension |
 | [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Interface language and its English text |
 

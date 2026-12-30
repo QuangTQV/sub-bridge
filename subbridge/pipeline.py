@@ -473,6 +473,28 @@ class Stale(RuntimeError):
     pass
 
 
+def peaks(ident: str) -> Path:
+    """File sóng âm của video, tạo một lần rồi dùng lại."""
+    out = job_dir(ident) / "peaks.bin"
+    if not out.exists():
+        source = Path(project(ident)[0]["source"])
+        if not source.is_file():
+            raise RuntimeError("Không còn thấy file nguồn")
+        partial = out.with_suffix(".part")
+        partial.write_bytes(media.peaks(source))
+        partial.replace(out)
+    return out
+
+
+def draft(source: Path, to: str, style: str, note: str, at: float, count: int = 30) -> None:
+    """Dịch tạm vài câu từ chỗ đang xem trong lúc AI còn đọc cả video. Bản dịch đủ ngữ cảnh sẽ thay thế sau."""
+    folder, cues = job_dir(job_id(source)), subtitles.read(source)
+    first = next((i for i, c in enumerate(cues) if c["end"] > at), 0)
+    wanted = list(range(first, min(len(cues), first + count)))
+    done = translate.redo(cues, [None] * len(cues), wanted, to, style, note, {})
+    write_json(folder / f"draft-{tag(to)}.json", {str(i): text for i, text in done.items()})
+
+
 def revision(ident: str) -> str:
     """Dấu vân tay của phụ đề đang lưu, để không lưu đè từ một trang đã cũ."""
     folder, to = job_dir(ident), project(ident)[0]["to"]

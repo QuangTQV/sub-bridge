@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>SubBridge</title><link rel="stylesheet" href="popup.css"></head><body>
 <header><b>SubBridge</b><span id="server" role="status"></span><button id="web" data-t="openApp"></button></header>
-<section id="offline" hidden><p data-t="offlineHelp"></p><code>python -m subbridge web</code><p><button id="retry" data-t="retry"></button></p></section>
+<section id="offline" hidden><p data-t="offlineHelp"></p><p><button id="retry" data-t="retry"></button></p></section>
 <main>
 <section>
   <label class="row"><span data-t="translateTo"></span><select id="to"></select></label>
@@ -23,6 +23,11 @@
 </section>
 <section>
   <button id="live" data-t="live"></button><small data-t="liveHelp"></small>
+</section>
+<section>
+  <label><input type="checkbox" id="learn"> <span data-t="learn"></span></label>
+  <label><input type="checkbox" id="autoPause"> <span data-t="autoPause"></span></label>
+  <p id="words" class="row" hidden><span id="count"></span><span><button id="export" data-t="exportWords"></button> <button id="clear" data-t="clearWords"></button></span></p>
 </section>
 <details><summary data-t="more"></summary>
   <label class="row"><span data-t="tone"></span><select id="style"><option value="natural" data-t="natural"></option><option value="engaging" data-t="engaging"></option><option value="formal" data-t="formal"></option></select></label>

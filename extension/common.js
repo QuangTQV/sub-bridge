@@ -5,6 +5,7 @@ const DEFAULTS = {
   speakers: false, review: false, music: false, // cách tạo
   shown: true, bilingual: false, speak: false, size: 100, bottom: 8, box: true, // cách hiện
   autoShow: true, autoMake: false,
+  learn: false, autoPause: false, // học ngoại ngữ
 };
 const loadOptions = () => chrome.storage.local.get(DEFAULTS);
 const api = (path, body = {}) => chrome.runtime.sendMessage({api: path, body});

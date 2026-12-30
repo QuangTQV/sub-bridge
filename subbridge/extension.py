@@ -1,12 +1,16 @@
 """Các lệnh dành cho tiện ích trình duyệt (thư mục extension/): tìm, tạo và lấy phụ đề theo link trang đang xem."""
 
+import json
+import logging
 import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from . import config, fetch, pipeline
+from . import config, fetch, llm, pipeline, stop, translate
 
+log = logging.getLogger("subbridge.extension")
 LOCK = threading.RLock()
+MEANINGS: dict[tuple, dict] = {}
 TASKS: dict[str, dict] = {}  # link -> việc gần nhất; chỉ giữ trong lúc máy chủ chạy
 
 
@@ -73,9 +77,13 @@ def _lines_file(ident: str, to: str):
     return pipeline.job_dir(ident) / f"lines-{pipeline.tag(to)}.json"
 
 
+def _draft_file(ident: str, to: str):
+    return pipeline.job_dir(ident) / f"draft-{pipeline.tag(to)}.json"
+
+
 def _version(ident: str, to: str) -> str:
     """Đổi khi phụ đề đổi, để tiện ích biết lúc nào cần lấy lại."""
-    files = (pipeline.job_dir(ident) / "cues.json", _lines_file(ident, to))
+    files = (pipeline.job_dir(ident) / "cues.json", _lines_file(ident, to), _draft_file(ident, to))
     return "-".join(str(p.stat().st_mtime_ns) for p in files if p.exists())
 
 
@@ -89,11 +97,43 @@ def track(ident: str, to: str) -> dict:
     if mine:
         lines, kept = mine["lines"], mine.get("kept", {})
     translated = bool(to) and (mine is not None or not _same(saved["language"], to))
+    early = pipeline.read_json(_draft_file(ident, to), {}) if translated else {}
     rows = []
     for i, cue in enumerate(cues):
-        text = kept.get(str(i), lines[i] if i < len(lines) else None) if translated else cue["text"]
+        text = kept.get(str(i), lines[i] if i < len(lines) else None) or early.get(str(i)) if translated else cue["text"]
         rows.append({"start": cue["start"], "end": cue["end"], "source": cue["text"], "text": text or "", "who": cue.get("speaker") or ""})
     return {"id": ident, "language": saved["language"], "translated": translated, "version": version, "rows": rows}
+
+
+def _early(source, to: str, style: str, note: str, at, task: dict) -> None:
+    path = _draft_file(pipeline.job_id(source), to)
+    try:
+        pipeline.draft(source, to, style, note, float(at or 0))
+    except Exception as error:  # chỉ là bản xem tạm, bản chính vẫn đang chạy
+        log.warning("Bỏ qua bản dịch tạm: %s", error)
+    if task["state"] != "running":
+        path.unlink(missing_ok=True)
+
+
+def explain(word: str, sentence: str, translation: str, to: str) -> dict:
+    """Nghĩa của một từ đúng trong câu đang xem, cho người học ngoại ngữ."""
+    word, sentence, translation = (" ".join(str(x or "").split())[:n] for x, n in ((word, 80), (sentence, 600), (translation, 600)))
+    if not word:
+        raise ValueError("Dữ liệu không hợp lệ")
+    key = (word.lower(), sentence, to)
+    if key not in MEANINGS:
+        system = (f"Bạn là từ điển cho người học ngoại ngữ, giải thích bằng ngôn ngữ: {to or 'vi'}. {translate.DATA_RULE}\n"
+                  "Giải thích từ được hỏi theo đúng nghĩa trong câu; nếu nó thuộc một cụm từ hoặc thành ngữ thì giải thích cả cụm.\n"
+                  'Chỉ trả về JSON: {"word": "từ hoặc cụm ở dạng từ điển", "reading": "phiên âm", "kind": "từ loại", '
+                  '"meaning": "nghĩa trong câu này, ngắn gọn", "note": "cách dùng đáng nhớ, một câu, hoặc rỗng"}')
+        reply = llm.complete(system, json.dumps({"word": word, "sentence": sentence, "translation": translation}, ensure_ascii=False))
+        if reply is None:
+            raise RuntimeError("Không gọi được AI nào. Kiểm tra LLM_CHAIN và đăng nhập / khóa API trong .env")
+        found = translate._json(reply)
+        if len(MEANINGS) > 500:
+            MEANINGS.clear()
+        MEANINGS[key] = {k: str(found.get(k) or "")[:500] for k in ("word", "reading", "kind", "meaning", "note")}
+    return MEANINGS[key]
 
 
 def work(url: str, asked: dict):
@@ -114,6 +154,8 @@ def work(url: str, asked: dict):
                 target = "" if to and _same(spoken, to) else to
                 task["id"] = pipeline.job_id(source)
                 remember(url, task["id"], True)
+                if target and target not in languages(task["id"]):
+                    threading.Thread(target=_early, args=(source, target, style, note, asked.get("at"), task), daemon=True).start()
                 made = pipeline.make(source, target, spoken, style, note, review=bool(asked.get("review")))
             else:
                 source = fetch.download(url)
@@ -122,7 +164,13 @@ def work(url: str, asked: dict):
                                      review=bool(asked.get("review")), music=bool(asked.get("music")))
                 remember(url, made["id"])
             task["state"] = "done"
+            if to:
+                _draft_file(made["id"], to).unlink(missing_ok=True)
             return made["id"]
+        except stop.Stopped:
+            with LOCK:
+                TASKS.pop(url, None)
+            raise
         except Exception as error:
             task.update(state="error", error=str(error) or type(error).__name__)
             raise

@@ -4,7 +4,7 @@ import logging
 import wave
 from pathlib import Path
 
-from . import config, evaluate, segment as cutter, separate
+from . import config, evaluate, segment as cutter, separate, stop
 
 log = logging.getLogger("subbridge.transcribe")
 RATE = 16000
@@ -94,6 +94,7 @@ def _hear(model, sound, language: str, offset: float, total: float) -> tuple[lis
     segments, info = model.transcribe(sound, language=language or None, language_detection_segments=4, **options)
     words, shown = [], -10
     for segment in segments:
+        stop.check()
         words += _words(segment)
         percent = int(100 * (offset + segment.end) / (total or 1))
         if percent >= shown + 10:
