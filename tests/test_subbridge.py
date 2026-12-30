@@ -10,7 +10,7 @@ import httpx
 import numpy
 import pytest
 
-from subbridge import config, doubt, dub, evaluate, i18n, llm, media, pipeline, segment, separate, settings, speakers, subtitles, transcribe, translate, web
+from subbridge import config, doubt, dub, evaluate, extension, fetch, i18n, live, llm, media, pipeline, segment, separate, settings, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -930,3 +930,162 @@ def test_messages_are_translated_with_their_values(monkeypatch):
 def test_scripts_do_not_shadow_the_translate_function():
     for script in (Path(web.__file__).parent / "static").glob("*.js"):
         assert not re.search(r"(?m)^\s+(?:const|let|var) (?:[^;\n]*, )?tr =|\btr =>|\(tr\) =>", script.read_text(encoding="utf-8")), script.name
+
+
+def test_extension_links_are_the_same_for_the_same_video():
+    want = "https://www.youtube.com/watch?v=R6MlUcmOul8"
+    for url in ("https://youtu.be/R6MlUcmOul8?t=30", "https://m.youtube.com/watch?list=PL1&v=R6MlUcmOul8&t=5s",
+                "https://www.youtube.com/shorts/R6MlUcmOul8", "https://www.youtube-nocookie.com/embed/R6MlUcmOul8"):
+        assert extension.canonical(url) == want
+    assert extension.canonical("https://example.com/a?v=1#t=3") == "https://example.com/a?v=1"
+    assert extension.canonical("https://notyoutube.com/watch?v=R6MlUcmOul8") == "https://notyoutube.com/watch?v=R6MlUcmOul8"
+    with pytest.raises(ValueError):
+        extension.canonical("file:///C:/a.mp4")
+
+
+def test_captions_prefer_human_ones_in_the_spoken_language():
+    one = lambda name: [{"ext": "vtt", "url": name + ".vtt"}, {"ext": "json3", "url": name}]
+    info = {"language": "en", "subtitles": {"fr": one("fr"), "en-GB": one("human")}, "automatic_captions": {"en-orig": one("auto"), "vi": one("mt")}}
+    assert fetch._pick(info, "")[1]["url"] == "human"
+    info["subtitles"].pop("en-GB")
+    code, track, heard = fetch._pick(info, "")
+    assert (code, track["url"], heard) == ("en", "auto", True)  # bản tiếng Pháp là bản dịch, không lấy làm gốc
+    assert fetch._pick(info, "ja") is None
+    assert fetch._pick({"subtitles": {"live_chat": one("x")}}, "") is None
+
+
+def test_automatic_captions_keep_word_times(monkeypatch, tmp_path):
+    monkeypatch.setenv("PUNCTUATE", "0")
+    events = [{"tStartMs": 0, "dDurationMs": 9000}, {"tStartMs": 1000, "segs": [{"utf8": "hello"}, {"utf8": " there.", "tOffsetMs": 400}]},
+              {"tStartMs": 1900, "aAppend": 1, "segs": [{"utf8": "\n"}]}, {"tStartMs": 2000, "segs": [{"utf8": "[Music]"}]},
+              {"tStartMs": 5000, "segs": [{"utf8": "bye"}, {"utf8": " now.", "tOffsetMs": 300}]}]
+    cues = fetch._cues(json.dumps({"events": events}).encode(), "json3", "en", True, tmp_path)
+    assert [c["text"] for c in cues] == ["hello there.", "bye now."]
+    assert cues[0]["start"] == pytest.approx(1, abs=0.1) and cues[1]["start"] == pytest.approx(5, abs=0.1)
+
+
+def serve():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}"
+
+
+def wait_for(check, seconds=10):
+    end = time.time() + seconds
+    while not (found := check()):
+        assert time.time() < end, "chờ quá lâu"
+        time.sleep(0.02)
+    return found
+
+
+def test_extension_creates_queues_and_finds_subtitles(tmp_path, monkeypatch):
+    gate = threading.Event()
+
+    def ai(system, user):
+        gate.wait(10)
+        return fake_ai(system, user)
+
+    monkeypatch.setattr(llm, "complete", ai)
+
+    def captions(url, language):
+        path = tmp_path / f"{url[-1]}.srt"
+        path.write_text(f"1\n00:00:01,000 --> 00:00:02,000\nhello {url[-1]}\n", encoding="utf-8")
+        return path, "en"
+
+    monkeypatch.setattr(fetch, "captions", captions)
+    extension.TASKS.clear()
+    server, url = serve()
+    try:
+        assert httpx.post(f"{url}/ext/find", json={"url": "https://x.y/1"}).status_code == 403
+        head = {"X-Token": httpx.get(f"{url}/ext/hello").json()["token"]}
+        ask = lambda name, **body: httpx.post(f"{url}/ext/{name}", json=body, headers=head, timeout=20)
+        assert ask("find", url="https://x.y/1", to="vi").json() == {"job": None, "languages": [], "task": None, "busy": ""}
+        assert ask("find", url="file:///c", to="vi").status_code == 400
+        assert ask("create", url="https://x.y/1", to="vi").json() == {"queued": False}
+        assert ask("create", url="https://x.y/1", to="vi").status_code == 409
+        assert ask("create", url="https://x.y/2", to="vi").json() == {"queued": True}
+        assert ask("create", url="https://x.y/3", to="vi").json() == {"queued": True}
+        assert ask("find", url="https://x.y/3", to="vi").json()["task"]["position"] == 2
+        assert ask("cancel", url="https://x.y/3").status_code == 200 and ask("cancel", url="https://x.y/1").status_code == 409
+        task = wait_for(lambda: (t := ask("find", url="https://x.y/1", to="vi").json()["task"])["id"] and t)
+        wait_for(lambda: ask("track", id=task["id"], to="vi").json()["rows"])
+        part = ask("track", id=task["id"], to="vi").json()
+        assert part["translated"] and part["rows"][0]["text"] == "" and part["rows"][0]["source"] == "hello 1"  # chưa dịch xong vẫn xem được
+        gate.set()
+        for n in "12":
+            job = wait_for(lambda: ask("find", url=f"https://x.y/{n}", to="vi").json()["job"])
+            assert wait_for(lambda: ask("track", id=job["id"], to="vi").json()["rows"][0]["text"]) == f"T:hello {n}"
+        wait_for(lambda: not web.STATE["running"])
+        assert ask("find", url="https://x.y/3", to="vi").json()["task"] is None
+        found = ask("find", url="https://x.y/1", to="ja").json()
+        assert found["job"] is None and found["languages"] == ["en", "vi"]
+        plain = ask("track", id=job["id"], to="").json()
+        assert not plain["translated"] and plain["rows"][0]["text"] == "hello 2"
+        edit(job["id"], {0: "sửa tay"})
+        assert ask("find", url="https://x.y/2", to="vi").json()["job"]["version"] != job["version"]
+        assert ask("track", id=job["id"], to="vi").json()["rows"][0]["text"] == "sửa tay"
+    finally:
+        gate.set()
+        server.shutdown()
+
+
+def test_live_cuts_at_quiet_places():
+    rate = transcribe.RATE
+    loud, calm = numpy.full(rate * 4, 0.3, numpy.float32), numpy.zeros(rate // 2, numpy.float32)
+    assert live.cut(loud[:rate]) == 0
+    assert live.cut(loud) == 0
+    assert rate * 4 <= live.cut(numpy.concatenate([loud, calm, loud[:rate]])) <= rate * 4.5
+    assert rate * 3 < live.cut(numpy.tile(loud, 4)) <= rate * live.MOST
+    assert live.cut(loud[:rate], True) == rate
+
+
+def test_live_session_hears_translates_and_ends(monkeypatch):
+    from types import SimpleNamespace as N
+
+    class Ear:
+        def transcribe(self, sound, **options):
+            return [N(start=0.0, end=2.0, text=" hello", no_speech_prob=0.0, avg_logprob=-0.1)], N(language="en", language_probability=0.9)
+
+    monkeypatch.setattr(live, "model", Ear)
+    monkeypatch.setattr(llm, "complete", lambda system, user: json.dumps({k: "T:" + v for k, v in json.loads(user)["translate"].items()}))
+    server, url = serve()
+    head = {"X-Token": web.TOKEN}
+    try:
+        ident = httpx.post(f"{url}/ext/live-start", json={"to": "vi"}, headers=head).json()["session"]
+        assert httpx.post(f"{url}/ext/live-start", json={"to": "vi"}, headers=head).status_code == 409
+        sound = (numpy.concatenate([numpy.full(16000 * 3, 0.3), numpy.zeros(16000)]) * 32767).astype(numpy.int16).tobytes()
+        httpx.post(f"{url}/live?session={ident}&since=0", content=sound, headers=head)
+        poll = lambda: httpx.post(f"{url}/live?session={ident}&since=0", content=b"", headers=head).json()
+        found = wait_for(lambda: (p := poll())["rows"] and p["rows"][0]["text"] and p)
+        assert found["rows"][0]["source"] == "hello" and found["rows"][0]["text"] == "T:hello"
+        assert httpx.post(f"{url}/live?session=none", content=b"", headers=head).status_code == 404
+        httpx.post(f"{url}/ext/live-stop", json={"session": ident}, headers=head)
+        wait_for(lambda: not web.STATE["running"])
+        assert poll()["closed"]
+    finally:
+        server.shutdown()
+
+
+def test_extension_downloads_when_there_are_no_captions(tmp_path, monkeypatch):
+    srt = three_lines(tmp_path, monkeypatch)
+    monkeypatch.setattr(fetch, "captions", lambda url, language: None)
+    monkeypatch.setattr(fetch, "download", lambda url: srt)
+    url, task, run = extension.work("https://x.y/9", {"to": "vi", "mode": "quick"})
+    ident = run()
+    assert task["state"] == "done" and extension.find(url, "vi")["job"]["id"] == ident and not extension.find(url, "vi")["job"]["quick"]
+    monkeypatch.setattr(fetch, "download", lambda url: 1 / 0)
+    _, task, run = extension.work("https://x.y/8", {"mode": "full"})
+    with pytest.raises(ZeroDivisionError):
+        run()
+    assert task["state"] == "error" and task["error"]
+
+
+def test_extension_texts_exist_in_both_languages():
+    folder = Path(web.__file__).parent.parent / "extension"
+    read = lambda lang: json.loads((folder / "_locales" / lang / "messages.json").read_text(encoding="utf-8"))
+    vi, en = read("vi"), read("en")
+    source = "".join(p.read_text(encoding="utf-8") for p in folder.iterdir() if p.suffix in (".js", ".html", ".json"))
+    used = set(re.findall(r'\bt\("(\w+)"', source)) | set(re.findall(r'data-t="(\w+)"', source)) | set(re.findall(r"__MSG_(\w+)__", source))
+    assert vi.keys() == en.keys() and used <= en.keys()
+    assert not any(VIETNAMESE.search(m["message"]) for m in en.values())
+    assert len(en["description"]["message"]) <= 132 and len(vi["description"]["message"]) <= 132  # giới hạn của cửa hàng Chrome

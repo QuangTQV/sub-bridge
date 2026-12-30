@@ -25,6 +25,7 @@ GROUPS = [
         ("WHISPER_DEVICE", "Chạy trên", ("auto", "cpu", "cuda"), "auto", ""),
         ("WHISPER_COMPUTE", "Kiểu tính", ("int8", "int8_float16", "float16", "float32"), "int8", ""),
         ("WHISPER_PROMPT", "Gợi ý tên riêng", TEXT, "", "Ví dụ: Lan, Tanaka, SubBridge"),
+        ("LIVE_MODEL", "Model cho phụ đề trực tiếp", TEXT, "small", "Dùng khi tiện ích trình duyệt nghe tab đang phát. base nhanh hơn nhưng kém hơn"),
         ("RESCUE", "Tìm lời bị nhạc, tiếng động che", SWITCH, "1", "Tắt thì nghe nhanh hơn"),
         ("PUNCTUATE", "AI thêm dấu câu và chọn chỗ ngắt", SWITCH, "1", "Có gửi lời thoại tới nguồn AI"),
     ]),

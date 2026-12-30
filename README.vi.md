@@ -27,6 +27,7 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - [Cách hoạt động](#cách-hoạt-động)
 - [Cài đặt](#cài-đặt)
 - [Sử dụng](#sử-dụng)
+- [Tiện ích trình duyệt](#tiện-ích-trình-duyệt)
 - [Lồng tiếng](#lồng-tiếng)
 - [Cấu hình](#cấu-hình)
 - [Xử lý video khó](#xử-lý-video-khó)
@@ -52,6 +53,7 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - **Kiểu chữ tùy chỉnh:** font, cỡ, màu, viền, vị trí, xem trước đúng như khi gắn vào video.
 - **Nhiều kiểu đầu ra:** SRT, VTT, song ngữ, MKV có phụ đề bật tắt được, hoặc gắn thẳng vào hình với bốn kiểu chữ.
 - **Nhiều kiểu đầu vào:** file video, âm thanh, link video, `.srt`, `.vtt`, hoặc phụ đề có sẵn bên trong file MKV, MP4.
+- **Tiện ích cho Chrome và Edge:** phụ đề hiện ngay trên video đang xem, và phụ đề trực tiếp cho tab bất kỳ.
 - **Làm tiếp khi đứt giữa chừng:** phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
 - **Không bắt buộc có API key:** dùng được Claude Code đã đăng nhập.
 
@@ -202,6 +204,50 @@ Kết quả nằm cạnh file gốc. Chạy lại cùng một file sẽ dùng l�
 
 Chỉ tải từ link những video bạn được phép tải.
 
+## Tiện ích trình duyệt
+
+Hiện phụ đề của SubBridge ngay trên video bạn đang xem. SubBridge phải đang chạy trên cùng máy.
+
+![Phụ đề SubBridge trên một video YouTube, bảng lời thoại ở bên phải](docs/images/extension.png)
+
+<sub>Phim: <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub>
+
+**Cài đặt** (Chrome hoặc Edge từ bản 116)
+
+1. Chạy SubBridge bằng `python -m subbridge web`.
+2. Mở `chrome://extensions` (hoặc `edge://extensions`), bật **Chế độ dành cho nhà phát triển**.
+3. Bấm **Tải tiện ích đã giải nén** rồi chọn thư mục [extension](extension).
+
+**Các chế độ**
+
+| Chế độ | Làm gì | Khi nào dùng |
+| --- | --- | --- |
+| **Nhanh** | Lấy phụ đề sẵn có của video rồi dịch theo ngữ cảnh. Video không có phụ đề thì làm như chế độ Kỹ | Phần lớn video YouTube. Phim thử 12 phút mất 47 giây, những dòng đầu có sau 33 giây |
+| **Kỹ** | Tải video về máy và nghe lại, có thể phân biệt người nói | Phụ đề sẵn có quá kém hoặc không có. Riêng bước nghe phim thử mất khoảng 8 phút trên CPU 8 luồng |
+| **Phụ đề trực tiếp** | Nghe tab đang phát và dịch ngay. Khi thử, bản dịch tới sau lời nói khoảng 7 giây | Livestream, hoặc trang không tải được video. Kém chính xác hơn vì AI chưa biết câu sau |
+
+<img src="docs/images/extension-popup.png" alt="Cửa sổ tiện ích với ngôn ngữ, chế độ và cách hiển thị" width="300">
+
+**Tiện lợi khi dùng**
+
+- **Trên YouTube:** có nút ngay trong trình phát để tạo, hiện hoặc ẩn phụ đề. Trên trang khác, bấm biểu tượng SubBridge trước.
+- **Trong lúc chờ:** dịch xong lô nào thì hiện lô đó.
+- **Hàng đợi:** bấm chuột phải vào link video, chọn **Thêm video này vào hàng đợi phụ đề**.
+- **Mở lại video:** phụ đề đã làm tự hiện. Có thể bật tự tạo cho mọi video YouTube bạn mở; cách này tốn hạn mức AI nên mặc định tắt.
+- **Cách hiện:** song ngữ, cỡ chữ, nền, dời giờ. Kéo phụ đề lên xuống để đổi vị trí.
+- **Lời thoại:** tìm trong lời thoại, bấm một dòng để tua tới, hoặc chép tất cả.
+- **Đọc thành tiếng:** giọng của trình duyệt đọc bản dịch, tiếng gốc nhỏ lại.
+- **File:** tải SRT, mở trình sửa đầy đủ, hoặc hiện file `.srt`, `.vtt` của bạn.
+
+| Phím tắt | Việc |
+| --- | --- |
+| `Alt+Shift+S` | Hiện hoặc ẩn phụ đề |
+| `Alt+Shift+C` | Tạo phụ đề |
+| `Alt+Shift+R` | Nghe lại câu vừa rồi |
+| `Alt+Shift+B` | Bật hoặc tắt song ngữ |
+
+Chỉ dùng với video bạn được phép tải hoặc chép lời. Dịch vụ có khóa bản quyền như Netflix không được hỗ trợ.
+
 ## Lồng tiếng
 
 | Kiểu | Kết quả | Tốc độ |
@@ -250,6 +296,7 @@ Mở **Cài đặt** trên giao diện web, hoặc sửa file `.env` (tạo từ
 | `DUB_ENGINE` | `edge` | Nguồn giọng đọc: `edge`, `openai`, hoặc `piper` (chạy trên máy) |
 | `DUB_VOICE` | trống | Giọng mặc định; với `piper` là đường dẫn file `.onnx` |
 | `RESCUE` | `1` | Tìm lời bị nhạc và tiếng động che; `0` để tắt cho nhanh |
+| `LIVE_MODEL` | `small` | Model nghe cho phụ đề trực tiếp của tiện ích; `base` nhanh hơn nhưng kém hơn |
 | `FONT` | `Segoe UI` | Font khi gắn phụ đề vào video |
 | `UI_LANG` | trống | Ngôn ngữ giao diện web: `vi` hoặc `en`; trống thì theo trình duyệt |
 
@@ -310,6 +357,7 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 - **Lời thoại dạng chữ** được gửi tới nguồn AI bạn chọn khi dịch, soát lỗi, chèn dấu câu hoặc ngắt câu dài. Muốn giữ mọi thứ trên máy, đặt `LLM_CHAIN=local` với model chạy trên chính máy đó.
 - `--vision` gửi thêm vài **ảnh chụp từ video** tới nguồn AI. Mặc định tắt.
 - Lồng tiếng gửi **bản dịch** tới Microsoft (`edge`) hoặc OpenAI (`openai`). `DUB_ENGINE=piper` thì không gửi đi đâu.
+- Tiện ích trình duyệt chỉ nói chuyện với SubBridge trên máy bạn. Phụ đề trực tiếp xử lý tiếng của tab ngay trên máy, chỉ gửi chữ tới nguồn AI. Giọng trình duyệt dùng để **đọc bản dịch** có thể là dịch vụ trực tuyến của hãng làm trình duyệt.
 - Giao diện web chỉ mở trên `127.0.0.1` và không có đăng nhập. Đừng đưa nó ra mạng.
 - `codex` chạy ở chế độ chỉ đọc nhưng vẫn đọc được file trên máy. Với video không rõ nguồn gốc, hãy dùng nguồn khác.
 
@@ -331,6 +379,9 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | Cả phim: nghe, người nói, dịch Anh → Việt, đóng MKV, thuyết minh | Đã chạy thật trên Tears of Steel (12 phút). Máy tách ra 21 giọng cho khoảng 6 nhân vật, AI gom lại trong hồ sơ |
 | Trình sửa, kiểu chữ, cài đặt | Đã bấm thử bằng Edge chạy ẩn trên Windows, với video 57 giây và phụ đề 2.000 dòng |
 | Tải từ link | Đã chạy thật với một link file trực tiếp và một video YouTube |
+| Tiện ích: chế độ nhanh, lời thoại, cửa sổ tiện ích, toàn màn hình, phụ đề trực tiếp | Đã chạy trong Edge ẩn trên Windows với một phim YouTube và một trang trên máy; chưa thử Chrome |
+| Tiện ích: chế độ kỹ, hàng đợi | Chỉ có test tự động |
+| Tiện ích: đọc thành tiếng, menu chuột phải, phím tắt, kéo phụ đề | Chưa thử |
 | Phụ đề có sẵn trong file | Mới qua test tự động với MKV |
 | Nhạc có lời, video dài hàng giờ | Chưa thử |
 | Codex, API key, model local | Chưa thử |
@@ -366,6 +417,8 @@ python -m pytest -q
 | [media.py](subbridge/media.py) | Xử lý âm thanh, video bằng ffmpeg |
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Giao diện trên trình duyệt |
 | [settings.py](subbridge/settings.py) | Trang Cài đặt |
+| [extension.py](subbridge/extension.py), [live.py](subbridge/live.py) | Lệnh cho tiện ích, phụ đề trực tiếp |
+| [extension/](extension) | Tiện ích Chrome và Edge |
 | [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Ngôn ngữ giao diện và phần tiếng Anh |
 
 ## Ghi nhận

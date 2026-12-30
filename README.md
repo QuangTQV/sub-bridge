@@ -30,6 +30,7 @@ An example from a scene where a grandfather and grandson are fishing, translated
 - [How it works](#how-it-works)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Browser extension](#browser-extension)
 - [Dubbing](#dubbing)
 - [Configuration](#configuration)
 - [Difficult videos](#difficult-videos)
@@ -55,6 +56,7 @@ An example from a scene where a grandfather and grandson are fishing, translated
 - **Custom subtitle styles:** font, size, color, outline and position, with a preview rendered exactly as it will be burned in.
 - **Many outputs:** SRT, VTT, bilingual, MKV with switchable subtitles, or burned in with four built-in styles.
 - **Many inputs:** video, audio, video links, `.srt`, `.vtt`, or subtitles already embedded in an MKV or MP4 file.
+- **Browser extension** for Chrome and Edge: subtitles on top of the video you are watching, plus live subtitles for any tab.
 - **Resumes after interruptions:** long films are transcribed in 10-minute parts and saved after each one.
 - **No API key required:** works with a signed-in Claude Code.
 
@@ -203,6 +205,50 @@ Results are saved next to the source file. Running the same file again reuses fi
 
 Only download videos from links if you are allowed to.
 
+## Browser extension
+
+Shows SubBridge subtitles directly on the video you are watching. SubBridge must be running on the same computer.
+
+![SubBridge subtitles on a YouTube video, with the transcript on the right](docs/images/en/extension.png)
+
+<sub>Film: <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</sub>
+
+**Install** (Chrome or Edge 116 and later)
+
+1. Start SubBridge with `python -m subbridge web`.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Press **Load unpacked** and choose the [extension](extension) folder.
+
+**Modes**
+
+| Mode | What it does | When to use it |
+| --- | --- | --- |
+| **Quick** | Reads the video's own subtitles and translates them with full context. If there are none, it works like Thorough | Most YouTube videos. The 12-minute test film took 47 seconds, with the first lines after 33 |
+| **Thorough** | Downloads the video and transcribes it, optionally telling speakers apart | Poor or missing subtitles. The test film needed about 8 minutes to transcribe on an 8-thread CPU |
+| **Live subtitles** | Listens to the tab and translates as it plays. In a test, translations arrived about 7 seconds after the speech | Livestreams, or pages whose video can't be downloaded. Less accurate, because the AI doesn't know what comes next |
+
+<img src="docs/images/en/extension-popup.png" alt="The extension popup, with language, mode and display options" width="300">
+
+**Conveniences**
+
+- **On YouTube:** a button inside the player creates, shows or hides subtitles. On other sites, click the SubBridge icon first.
+- **While you wait:** translated lines appear as soon as each batch is ready.
+- **Queue:** right-click a video link and choose **Add this video to the subtitle queue**.
+- **Reopening a video:** finished subtitles appear by themselves. You can also have them created for every YouTube video you open; this uses AI quota and is off by default.
+- **Display:** bilingual, size, background, timing shift. Drag the subtitles up or down to move them.
+- **Transcript:** search the lines, click one to jump to it, or copy everything.
+- **Read aloud:** a browser voice reads the translation while the original audio is lowered.
+- **Files:** download the SRT, open the full editor, or show an `.srt` or `.vtt` file of your own.
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+Shift+S` | Show or hide subtitles |
+| `Alt+Shift+C` | Create subtitles |
+| `Alt+Shift+R` | Replay the last line |
+| `Alt+Shift+B` | Bilingual on or off |
+
+Only use it with videos you are allowed to download or transcribe. DRM-protected services such as Netflix are not supported.
+
 ## Dubbing
 
 | Mode | Result | Speed |
@@ -251,6 +297,7 @@ Open **Settings** in the web interface, or edit the `.env` file (created from [.
 | `DUB_ENGINE` | `edge` | Voice provider: `edge`, `openai`, or `piper` (runs locally) |
 | `DUB_VOICE` | empty | Default voice; for `piper`, the path to an `.onnx` file |
 | `RESCUE` | `1` | Look for speech buried under music and noise; `0` turns it off for speed |
+| `LIVE_MODEL` | `small` | Speech model for the extension's live subtitles; `base` is faster but less accurate |
 | `FONT` | `Segoe UI` | Font for burned-in subtitles |
 | `UI_LANG` | empty | Web interface language: `en` or `vi`; empty follows the browser |
 
@@ -311,6 +358,7 @@ The command reports the word error rate, how many subtitles start on time, and h
 - The **dialogue text** is sent to the AI provider you choose when translating, correcting, adding punctuation or breaking long sentences. To keep everything local, set `LLM_CHAIN=local` with a model running on the same machine.
 - `--vision` also sends a few **video frames** to the AI provider. It is off by default.
 - Dubbing sends the **translation** to Microsoft (`edge`) or OpenAI (`openai`). `DUB_ENGINE=piper` sends nothing.
+- The browser extension talks only to SubBridge on your own computer. Live subtitles process the tab's sound locally and send only the text to the AI provider. The browser voice used by **Read aloud** may be an online service of the browser's maker.
 - The web interface listens only on `127.0.0.1` and has no login. Don't expose it to a network.
 - `codex` runs in read-only mode but can still read files on your machine. Use another provider for videos from unknown sources.
 
@@ -332,6 +380,9 @@ The command reports the word error rate, how many subtitles start on time, and h
 | A whole film: recognition, speakers, English → Vietnamese, MKV, voice-over | Run on Tears of Steel (12 minutes). It found 21 voices for about 6 characters, which the AI grouped in the profile |
 | Editor, styles, settings | Clicked through in headless Edge on Windows, with a 57-second video and a 2,000-line subtitle file |
 | Downloading from links | Run with one direct file link and one YouTube video |
+| Browser extension: quick mode, transcript, popup, fullscreen, live subtitles | Run in headless Edge on Windows with one YouTube film and one local page; not yet in Chrome |
+| Browser extension: thorough mode, queue | Automated tests only |
+| Browser extension: read aloud, right-click menu, keyboard shortcuts, dragging | Untested |
 | Embedded subtitles | Automated test with MKV only |
 | Songs with lyrics, videos several hours long | Untested |
 | Codex, API keys, local models | Untested |
@@ -367,6 +418,8 @@ python -m pytest -q
 | [media.py](subbridge/media.py) | Audio and video processing with ffmpeg |
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Browser interface |
 | [settings.py](subbridge/settings.py) | Settings page |
+| [extension.py](subbridge/extension.py), [live.py](subbridge/live.py) | Commands for the extension, live subtitles |
+| [extension/](extension) | Chrome and Edge extension |
 | [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Interface language and its English text |
 
 ## Acknowledgements

@@ -1,0 +1,260 @@
+{
+ "name": {
+  "message": "SubBridge: video subtitles and translation"
+ },
+ "description": {
+  "message": "Context-aware subtitles and translation on the video you are watching, made by SubBridge on your own computer."
+ },
+ "cmdToggle": {
+  "message": "Show or hide subtitles"
+ },
+ "cmdCreate": {
+  "message": "Create subtitles for this video"
+ },
+ "cmdReplay": {
+  "message": "Replay the last line"
+ },
+ "cmdBilingual": {
+  "message": "Turn bilingual subtitles on or off"
+ },
+ "menuHere": {
+  "message": "Create subtitles for this video"
+ },
+ "menuLink": {
+  "message": "Add this video to the subtitle queue"
+ },
+ "offline": {
+  "message": "Can't reach SubBridge. Start it with: python -m subbridge web"
+ },
+ "oldServer": {
+  "message": "SubBridge on this computer is outdated; update and restart it"
+ },
+ "offlineHelp": {
+  "message": "SubBridge isn't running. In the SubBridge folder, run:"
+ },
+ "retry": {
+  "message": "Try again"
+ },
+ "openApp": {
+  "message": "Open SubBridge"
+ },
+ "connected": {
+  "message": "connected"
+ },
+ "disconnected": {
+  "message": "not connected"
+ },
+ "translateTo": {
+  "message": "Translate to"
+ },
+ "original": {
+  "message": "Keep original"
+ },
+ "quick": {
+  "message": "Quick"
+ },
+ "quickHelp": {
+  "message": "Uses the video's own subtitles; transcribes if there are none"
+ },
+ "full": {
+  "message": "Thorough"
+ },
+ "fullHelp": {
+  "message": "Downloads the video and transcribes it; much slower"
+ },
+ "create": {
+  "message": "Create subtitles"
+ },
+ "again": {
+  "message": "Create again"
+ },
+ "edit": {
+  "message": "Edit"
+ },
+ "lines": {
+  "message": "Transcript"
+ },
+ "download": {
+  "message": "Download SRT"
+ },
+ "cancel": {
+  "message": "Leave queue"
+ },
+ "show": {
+  "message": "Show subtitles"
+ },
+ "bilingual": {
+  "message": "Bilingual"
+ },
+ "box": {
+  "message": "Dark background"
+ },
+ "speak": {
+  "message": "Read aloud with a browser voice"
+ },
+ "size": {
+  "message": "Size"
+ },
+ "position": {
+  "message": "Position"
+ },
+ "timing": {
+  "message": "Timing"
+ },
+ "earlier": {
+  "message": "Earlier"
+ },
+ "later": {
+  "message": "Later"
+ },
+ "live": {
+  "message": "Live subtitles"
+ },
+ "liveStop": {
+  "message": "Stop live subtitles"
+ },
+ "liveHelp": {
+  "message": "Listens to this tab and translates as it plays, about 5 to 10 seconds behind. For livestreams or pages whose video can't be fetched."
+ },
+ "more": {
+  "message": "More options"
+ },
+ "tone": {
+  "message": "Tone"
+ },
+ "natural": {
+  "message": "Natural"
+ },
+ "engaging": {
+  "message": "Engaging"
+ },
+ "formal": {
+  "message": "Formal"
+ },
+ "note": {
+  "message": "Background, forms of address, names"
+ },
+ "review": {
+  "message": "AI reviews the translation"
+ },
+ "speakers": {
+  "message": "Tell speakers apart (Thorough mode)"
+ },
+ "music": {
+  "message": "Loud music, separate voices first (Thorough mode)"
+ },
+ "autoShow": {
+  "message": "Show finished subtitles when a video is reopened"
+ },
+ "autoMake": {
+  "message": "Create for every YouTube video I open (uses AI quota)"
+ },
+ "loadFile": {
+  "message": "Open a subtitle file"
+ },
+ "address": {
+  "message": "SubBridge address on this computer"
+ },
+ "shortcuts": {
+  "message": "Keyboard shortcuts"
+ },
+ "noVideo": {
+  "message": "No video found on this page."
+ },
+ "unsupported": {
+  "message": "The extension can't run on this page."
+ },
+ "inQueue": {
+  "message": "Waiting, number $VALUE$ in the queue",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "working": {
+  "message": "working"
+ },
+ "starting": {
+  "message": "starting…"
+ },
+ "ready": {
+  "message": "Subtitles are ready"
+ },
+ "failed": {
+  "message": "Error: $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "have": {
+  "message": "$VALUE$ subtitle lines ready.",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "haveQuick": {
+  "message": "$VALUE$ lines ready, from the video's own subtitles.",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "hideSubs": {
+  "message": "hide subtitles"
+ },
+ "showSubs": {
+  "message": "show subtitles"
+ },
+ "searchLines": {
+  "message": "Search the transcript"
+ },
+ "copy": {
+  "message": "Copy"
+ },
+ "close": {
+  "message": "Close"
+ },
+ "copied": {
+  "message": "Transcript copied"
+ },
+ "copyFailed": {
+  "message": "The browser blocked copying"
+ },
+ "badFile": {
+  "message": "No readable subtitles in this file"
+ },
+ "loadedFile": {
+  "message": "Using $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "noVoice": {
+  "message": "This browser has no voice for \"$VALUE$\"",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "liveStarting": {
+  "message": "Live subtitles: getting ready, the model is downloaded on first use…"
+ },
+ "liveOn": {
+  "message": "Live subtitles are on"
+ },
+ "liveStopped": {
+  "message": "Live subtitles stopped"
+ },
+ "liveFailed": {
+  "message": "Couldn't start live subtitles"
+ }
+}

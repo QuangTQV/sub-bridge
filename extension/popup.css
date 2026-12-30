@@ -1,0 +1,18 @@
+:root{--ink:#1c2130;--soft:#667089;--line:#dfe3ec;--blue:#2f55d4}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{width:340px;margin:0;font:14px/1.45 "Segoe UI",Roboto,"Noto Sans",sans-serif;color:var(--ink);background:#f4f6fb}
+header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#fff;border-bottom:1px solid var(--line)}header b{font-size:16px}
+#server{flex:1;font-size:12px;color:var(--soft)}#server::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#c0392b;margin-right:5px}#server.on::before{background:#1a8f4a}
+section,details{background:#fff;border:1px solid var(--line);border-radius:10px;margin:10px;padding:10px 12px}
+label{display:block;margin:6px 0}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:7px 0}
+.row select,.row input{width:170px}
+button,select,textarea,input:not([type=checkbox],[type=radio],[type=range]){font:inherit;color:inherit;background:#fff;border:1px solid #c9d0de;border-radius:7px;padding:5px 9px}
+textarea,input[type=url],input[type=file]{width:100%}
+button{cursor:pointer}button:hover{background:#eef2ff}button:disabled{opacity:.5;cursor:default}
+.main{width:100%;background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600;padding:8px}.main:hover{background:#2747b5}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.modes label{border:1px solid var(--line);border-radius:8px;padding:7px 8px;margin:0;cursor:pointer}
+.modes label:has(:checked){border-color:var(--blue);background:#eef2ff}.modes small{display:block}
+small{color:var(--soft)}#live{width:100%}#live.on{background:#c0392b;border-color:#c0392b;color:#fff}
+#state{margin:8px 0 0;overflow-wrap:anywhere}#state:empty{display:none}#state.bad{color:#b3261e}#made{margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px}
+summary{cursor:pointer;font-weight:600}hr{border:0;border-top:1px solid var(--line)}code{display:block;background:#1c2130;color:#fff;border-radius:7px;padding:7px 10px;user-select:all}output{display:inline-block;min-width:46px;text-align:center}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}

@@ -1,0 +1,260 @@
+{
+ "name": {
+  "message": "SubBridge: phụ đề và dịch video"
+ },
+ "description": {
+  "message": "Phụ đề và bản dịch có hiểu ngữ cảnh ngay trên video đang xem, xử lý bằng SubBridge trên máy bạn."
+ },
+ "cmdToggle": {
+  "message": "Hiện hoặc ẩn phụ đề"
+ },
+ "cmdCreate": {
+  "message": "Tạo phụ đề cho video này"
+ },
+ "cmdReplay": {
+  "message": "Nghe lại câu vừa rồi"
+ },
+ "cmdBilingual": {
+  "message": "Bật hoặc tắt song ngữ"
+ },
+ "menuHere": {
+  "message": "Tạo phụ đề cho video này"
+ },
+ "menuLink": {
+  "message": "Thêm video này vào hàng đợi phụ đề"
+ },
+ "offline": {
+  "message": "Chưa kết nối được SubBridge. Hãy chạy: python -m subbridge web"
+ },
+ "oldServer": {
+  "message": "SubBridge trên máy là bản cũ, hãy cập nhật rồi chạy lại"
+ },
+ "offlineHelp": {
+  "message": "SubBridge chưa chạy. Mở thư mục SubBridge rồi chạy:"
+ },
+ "retry": {
+  "message": "Thử lại"
+ },
+ "openApp": {
+  "message": "Mở SubBridge"
+ },
+ "connected": {
+  "message": "đã kết nối"
+ },
+ "disconnected": {
+  "message": "chưa kết nối"
+ },
+ "translateTo": {
+  "message": "Dịch sang"
+ },
+ "original": {
+  "message": "Giữ tiếng gốc"
+ },
+ "quick": {
+  "message": "Nhanh"
+ },
+ "quickHelp": {
+  "message": "Dùng phụ đề sẵn có của video, không có thì nghe từ đầu"
+ },
+ "full": {
+  "message": "Kỹ"
+ },
+ "fullHelp": {
+  "message": "Tải video về máy và nghe lại, lâu hơn nhiều"
+ },
+ "create": {
+  "message": "Tạo phụ đề"
+ },
+ "again": {
+  "message": "Tạo lại"
+ },
+ "edit": {
+  "message": "Sửa"
+ },
+ "lines": {
+  "message": "Lời thoại"
+ },
+ "download": {
+  "message": "Tải SRT"
+ },
+ "cancel": {
+  "message": "Hủy chờ"
+ },
+ "show": {
+  "message": "Hiện phụ đề"
+ },
+ "bilingual": {
+  "message": "Song ngữ"
+ },
+ "box": {
+  "message": "Nền tối sau chữ"
+ },
+ "speak": {
+  "message": "Đọc bản dịch bằng giọng của trình duyệt"
+ },
+ "size": {
+  "message": "Cỡ chữ"
+ },
+ "position": {
+  "message": "Vị trí"
+ },
+ "timing": {
+  "message": "Lệch giờ"
+ },
+ "earlier": {
+  "message": "Sớm hơn"
+ },
+ "later": {
+  "message": "Trễ hơn"
+ },
+ "live": {
+  "message": "Phụ đề trực tiếp"
+ },
+ "liveStop": {
+  "message": "Dừng phụ đề trực tiếp"
+ },
+ "liveHelp": {
+  "message": "Nghe tab này và dịch ngay, trễ khoảng 5 đến 10 giây. Dùng cho livestream hoặc trang không lấy được link."
+ },
+ "more": {
+  "message": "Tùy chọn khác"
+ },
+ "tone": {
+  "message": "Văn phong"
+ },
+ "natural": {
+  "message": "Tự nhiên"
+ },
+ "engaging": {
+  "message": "Cuốn hút"
+ },
+ "formal": {
+  "message": "Trang trọng"
+ },
+ "note": {
+  "message": "Bối cảnh, xưng hô, tên riêng"
+ },
+ "review": {
+  "message": "AI soát lại bản dịch"
+ },
+ "speakers": {
+  "message": "Phân biệt người nói (chế độ Kỹ)"
+ },
+ "music": {
+  "message": "Nhạc to, tách giọng trước (chế độ Kỹ)"
+ },
+ "autoShow": {
+  "message": "Tự hiện phụ đề đã làm khi mở lại video"
+ },
+ "autoMake": {
+  "message": "Tự tạo cho mọi video YouTube tôi mở (tốn hạn mức AI)"
+ },
+ "loadFile": {
+  "message": "Mở file phụ đề trên máy"
+ },
+ "address": {
+  "message": "Địa chỉ SubBridge trên máy này"
+ },
+ "shortcuts": {
+  "message": "Phím tắt"
+ },
+ "noVideo": {
+  "message": "Không thấy video trên trang này."
+ },
+ "unsupported": {
+  "message": "Tiện ích không chạy được trên trang này."
+ },
+ "inQueue": {
+  "message": "Đang chờ, thứ $VALUE$ trong hàng đợi",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "working": {
+  "message": "đang xử lý"
+ },
+ "starting": {
+  "message": "đang bắt đầu…"
+ },
+ "ready": {
+  "message": "Phụ đề đã xong"
+ },
+ "failed": {
+  "message": "Lỗi: $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "have": {
+  "message": "Đã có $VALUE$ dòng phụ đề.",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "haveQuick": {
+  "message": "Đã có $VALUE$ dòng, từ phụ đề sẵn có của video.",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "hideSubs": {
+  "message": "ẩn phụ đề"
+ },
+ "showSubs": {
+  "message": "hiện phụ đề"
+ },
+ "searchLines": {
+  "message": "Tìm trong lời thoại"
+ },
+ "copy": {
+  "message": "Chép"
+ },
+ "close": {
+  "message": "Đóng"
+ },
+ "copied": {
+  "message": "Đã chép lời thoại"
+ },
+ "copyFailed": {
+  "message": "Trình duyệt không cho chép"
+ },
+ "badFile": {
+  "message": "File này không có phụ đề đọc được"
+ },
+ "loadedFile": {
+  "message": "Đang dùng $VALUE$",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "noVoice": {
+  "message": "Trình duyệt này không có giọng đọc cho tiếng \"$VALUE$\"",
+  "placeholders": {
+   "value": {
+    "content": "$1"
+   }
+  }
+ },
+ "liveStarting": {
+  "message": "Phụ đề trực tiếp: đang chuẩn bị, lần đầu phải tải model…"
+ },
+ "liveOn": {
+  "message": "Phụ đề trực tiếp đang chạy"
+ },
+ "liveStopped": {
+  "message": "Đã dừng phụ đề trực tiếp"
+ },
+ "liveFailed": {
+  "message": "Không bật được phụ đề trực tiếp"
+ }
+}

@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config, dub, fetch, i18n, llm, pipeline, settings, subtitles
+from . import config, dub, extension, fetch, i18n, live, llm, pipeline, settings, subtitles
 from .i18n import fill, tr
 from .words import EN
 
@@ -19,6 +19,8 @@ log = logging.getLogger("subbridge.web")
 TOKEN = secrets.token_urlsafe(16)  # chặn trang web khác gửi lệnh hộ
 MAX_UPLOAD = 8 * 1024 ** 3
 LOCK = threading.Lock()
+QUEUE: list[tuple[str, dict, object]] = []  # (link, việc, hàm chạy) do tiện ích trình duyệt gửi, làm lần lượt
+LIVE: dict[str, live.Session] = {}
 STATE = {"running": False, "name": "", "message": "", "error": "", "done": ""}
 
 STATIC = Path(__file__).with_name("static")
@@ -78,8 +80,26 @@ def start(work) -> None:
             STATE.update(error=str(error) or type(error).__name__, running=False)
         finally:
             logger.removeHandler(handler)
+            advance()
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def enqueue(url: str, task: dict, run) -> None:
+    with extension.LOCK:
+        extension.TASKS[url] = task
+        QUEUE.append((url, task, run))
+    advance()
+
+
+def advance() -> None:
+    """Rảnh thì làm việc kế tiếp trong hàng đợi."""
+    with extension.LOCK:
+        if not QUEUE or not claim(QUEUE[0][0][:80]):
+            return
+        _, task, run = QUEUE.pop(0)
+        task["state"] = "running"
+    start(run)
 
 
 def jobs() -> list[dict]:
@@ -269,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[0] == "static" and parts[1] in ("app.js", "editor.js", "style.css"):
                 path = STATIC / parts[1]
                 return self._send(path.read_bytes(), KINDS[path.suffix])
+            if parts == ["ext", "hello"]:  # trang web khác không đọc được câu trả lời này vì không có CORS
+                return self._json({"app": "SubBridge", "api": 1, "token": TOKEN})
             if parts == ["status"]:
                 return self._send(json.dumps({**STATE, "message": tr(STATE["message"]), "error": tr(STATE["error"])}).encode(), "application/json")
             if len(parts) == 2 and parts[0] == "job":
@@ -305,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if parts == ["create"]:
             return self._create(url.query, length)
+        if parts == ["live"] and length <= 4_000_000:
+            return self._live(parse_qs(url.query), self.rfile.read(length))
         if length > 30_000_000:
             self.close_connection = True
             return self._reply(413, "Dữ liệu quá lớn")
@@ -324,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._reply(409, "Đang xử lý video, chờ xong rồi hãy đổi cài đặt")
                 settings.save(asked)
                 return self._reply(200, "Đã lưu")
+            if len(parts) == 2 and parts[0] == "ext":
+                return self._extension(parts[1], asked)
             action = getattr(self, f"_do_{parts[0].replace('-', '_')}", None) if len(parts) == 2 else None
             if action:
                 return action(parts[1], asked)
@@ -338,6 +364,61 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, data) -> None:
         self._send(json.dumps(data, ensure_ascii=False).encode(), "application/json")
+
+    def _extension(self, name: str, asked: dict) -> None:
+        to = str(asked.get("to") or "")
+        if name == "find":
+            found = extension.find(asked.get("url"), to)
+            task = found["task"]
+            if task:
+                with extension.LOCK:
+                    waiting = [t is extension.TASKS.get(extension.canonical(asked["url"])) for _, t, _ in QUEUE]
+                task.update(message=tr(STATE["message"]) if task["state"] == "running" else "", error=tr(task["error"]),
+                            position=waiting.index(True) + 1 if True in waiting else 0)
+            return self._json({**found, "busy": STATE["name"] if STATE["running"] else ""})
+        if name == "track":
+            return self._json(extension.track(str(asked.get("id")), to))
+        if name == "create":
+            url, task, run = extension.work(asked.get("url"), asked)
+            if extension.TASKS.get(url, {}).get("state") in ("queued", "running"):
+                return self._reply(409, "Video này đang được xử lý")
+            enqueue(url, task, run)
+            return self._json({"queued": task["state"] == "queued"})
+        if name == "cancel":
+            url = extension.canonical(asked.get("url"))
+            with extension.LOCK:
+                before = len(QUEUE)
+                QUEUE[:] = [q for q in QUEUE if q[0] != url]
+                if len(QUEUE) == before:
+                    return self._reply(409, "Việc này đang chạy hoặc đã xong nên không hủy được")
+                extension.TASKS.pop(url, None)
+            return self._reply(200, "Đã hủy")
+        if name == "live-start":
+            if not claim("Phụ đề trực tiếp"):
+                return self._reply(409, "Đang xử lý video khác, chờ xong rồi hãy bật phụ đề trực tiếp")
+            ident = secrets.token_hex(6)
+
+            def finished():
+                STATE.update(running=False, message="", done="")
+                advance()
+
+            LIVE.clear()
+            LIVE[ident] = live.Session(to[:40], str(asked.get("source") or "")[:10], str(asked.get("note") or "")[:4000], finished)
+            STATE["message"] = "Đang nghe trực tiếp"
+            return self._json({"session": ident})
+        if name == "live-stop":
+            if session := LIVE.get(str(asked.get("session"))):
+                session.close()
+            return self._reply(200, "Đã dừng")
+        self.send_error(404)
+
+    def _live(self, query: dict, sound: bytes) -> None:
+        session = LIVE.get(query.get("session", [""])[0])
+        if not session:
+            return self._reply(404, "Phiên trực tiếp đã kết thúc")
+        session.push(sound)
+        found = session.rows(int(query.get("since", ["0"])[0]))
+        self._json({**found, "error": tr(found["error"])})
 
     def _background(self, ident: str, work, message: str) -> None:
         if not claim(pipeline.project(ident)[0]["name"]):
@@ -406,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(400, "Link phải bắt đầu bằng http:// hoặc https://")
             if not claim(link[:80]):
                 return self._reply(409, "Đang làm việc khác, chờ xong đã")
-            return self._begin(options, lambda: fetch.download(link))
+            return self._begin(options, lambda: fetch.download(link), link)
         name = Path(options.get("name", "").replace("\\", "/")).name
         safe = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip(". ")[-120:]
         if not safe or length <= 0:
@@ -435,19 +516,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(400, str(error))
         self._begin(options, lambda: source)
 
-    def _begin(self, options: dict, locate) -> None:
+    def _begin(self, options: dict, locate, link: str = "") -> None:
         try:
             speakers = max(-1, min(20, int(options.get("speakers", 0))))
         except ValueError:
             speakers = -1
 
         def work():
-            return pipeline.make(locate(), options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
+            made = pipeline.make(locate(), options.get("to", "").strip()[:40], options.get("source", "").strip()[:10],
                                  options.get("style", "natural"), options.get("note", "")[:4000],
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
                                  bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")),
                                  bool(options.get("vision")), options.get("dub", ""),
                                  "auto" if options.get("track") else "", bool(options.get("soft")))["id"]
+            if link:  # để tiện ích trình duyệt tìm thấy khi mở lại trang video
+                extension.remember(extension.canonical(link), made)
+            return made
 
         start(work)
         self._reply(202, "Đã nhận")

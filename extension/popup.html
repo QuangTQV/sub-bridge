@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SubBridge</title><link rel="stylesheet" href="popup.css"></head><body>
+<header><b>SubBridge</b><span id="server" role="status"></span><button id="web" data-t="openApp"></button></header>
+<section id="offline" hidden><p data-t="offlineHelp"></p><code>python -m subbridge web</code><p><button id="retry" data-t="retry"></button></p></section>
+<main>
+<section>
+  <label class="row"><span data-t="translateTo"></span><select id="to"></select></label>
+  <div class="modes" role="radiogroup">
+    <label><input type="radio" name="mode" value="quick"><b data-t="quick"></b><small data-t="quickHelp"></small></label>
+    <label><input type="radio" name="mode" value="full"><b data-t="full"></b><small data-t="fullHelp"></small></label>
+  </div>
+  <button id="create" class="main" data-t="create"></button>
+  <p id="state" role="status"></p>
+  <p id="made" hidden><button id="edit" data-t="edit"></button> <button id="panel" data-t="lines"></button> <button id="download" data-t="download"></button> <button id="cancel" data-t="cancel" hidden></button></p>
+</section>
+<section>
+  <label><input type="checkbox" id="shown"> <span data-t="show"></span></label>
+  <label><input type="checkbox" id="bilingual"> <span data-t="bilingual"></span></label>
+  <label><input type="checkbox" id="box"> <span data-t="box"></span></label>
+  <label title=""><input type="checkbox" id="speak"> <span data-t="speak"></span></label>
+  <label class="row"><span data-t="size"></span><input type="range" id="size" min="50" max="220" step="5"></label>
+  <label class="row"><span data-t="position"></span><input type="range" id="bottom" min="0" max="88"></label>
+  <div class="row"><span data-t="timing"></span><span><button id="earlier" data-t="earlier"></button> <output id="offset">0</output> <button id="later" data-t="later"></button></span></div>
+</section>
+<section>
+  <button id="live" data-t="live"></button><small data-t="liveHelp"></small>
+</section>
+<details><summary data-t="more"></summary>
+  <label class="row"><span data-t="tone"></span><select id="style"><option value="natural" data-t="natural"></option><option value="engaging" data-t="engaging"></option><option value="formal" data-t="formal"></option></select></label>
+  <label><span data-t="note"></span><textarea id="note" rows="2"></textarea></label>
+  <label><input type="checkbox" id="review"> <span data-t="review"></span></label>
+  <label><input type="checkbox" id="speakers"> <span data-t="speakers"></span></label>
+  <label><input type="checkbox" id="music"> <span data-t="music"></span></label>
+  <hr>
+  <label><input type="checkbox" id="autoShow"> <span data-t="autoShow"></span></label>
+  <label><input type="checkbox" id="autoMake"> <span data-t="autoMake"></span></label>
+  <hr>
+  <label><span data-t="loadFile"></span><input type="file" id="file" accept=".srt,.vtt"></label>
+  <label><span data-t="address"></span><input type="url" id="server-url"></label>
+  <p><button id="keys" data-t="shortcuts"></button></p>
+</details>
+</main><script src="common.js"></script><script src="popup.js"></script></body></html>
