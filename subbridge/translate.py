@@ -129,15 +129,8 @@ def _budget(cue: dict) -> int:
     return max(16, min(84, int((cue["end"] - cue["start"]) * SPEED)))
 
 
-def translate(cues: list[dict], target: str, style: str = "natural", note: str = "", context: dict | None = None,
-              done: list[str] | None = None, save=lambda lines: None, see=None) -> list[str]:
-    """Trả về mỗi phụ đề một dòng dịch. `done` là phần đã dịch từ lần chạy trước, `save` lưu sau mỗi lô.
-    `context` được bổ sung thuật ngữ mới trong lúc dịch. `see(i)` trả ảnh JPEG của câu i, None là không dùng hình."""
-    context = context or analyze(cues, target, note)
-    lines = list(done or [])
-    look = (' Nếu có câu mà phải nhìn hình mới dịch đúng ("cái này", không rõ ai hay vật gì), thêm khóa "look": [các id đó], '
-            f"tối đa {LOOKS} câu, đa số trường hợp là không cần." if see else "")
-    head = (
+def _rules(target: str, style: str, look: str = "") -> str:
+    return (
         f"Bạn là dịch giả phụ đề phim chuyên nghiệp, dịch sang ngôn ngữ: {target}. {DATA_RULE}\n"
         f"Văn phong: {STYLES.get(style, style)}\n"
         "Quy tắc: dịch theo ý của cả đoạn, một câu trải qua nhiều phụ đề thì chia lại cho tự nhiên; xưng hô và thuật ngữ "
@@ -146,13 +139,45 @@ def translate(cues: list[dict], target: str, style: str = "natural", note: str =
         'Chỉ trả về JSON: {"lines": {"<id>": "bản dịch"}, "terms": {"tên riêng hoặc thuật ngữ mới, chưa có trong hồ sơ": '
         '"cách viết đã dùng trong bản dịch"}}, "lines" gồm đúng các id trong "translate".' + look + " " + SPEAKER_RULE)
 
+
+def redo(cues: list[dict], lines: list, wanted: list[int], target: str, style: str, note: str, context: dict, hint: str = "") -> dict[int, str]:
+    """Dịch riêng các dòng `wanted`, có xem các dòng xung quanh. Dòng chưa có bản dịch là None trong `lines`."""
+    system = (f"{_rules(target, style)}\nHồ sơ video: {json.dumps(context, ensure_ascii=False)}\nGhi chú của người dùng: {note or 'không có'}"
+              + (f"\nYêu cầu riêng cho lần dịch này: {hint}" if hint else ""))
+    out = {i: "" for i in wanted if not cues[i]["text"]}
+    wanted = [i for i in wanted if cues[i]["text"]]
+    for k in range(0, len(wanted), BATCH):
+        batch = wanted[k:k + BATCH]
+        around = sorted({j for i in batch for j in range(max(0, i - 6), min(len(cues), i + 7))} - set(batch))
+        user = {"context": {str(j): {**_line(cues[j], cues[j]["text"]), "translation": out.get(j, lines[j]) or ""} for j in around},
+                "translate": {str(i): {**_line(cues[i], cues[i]["text"]), "max": _budget(cues[i]),
+                                       **({"current": lines[i]} if lines[i] else {})} for i in batch}}
+        reply = _ask(system, json.dumps(user, ensure_ascii=False))
+        found = reply.get("lines") if isinstance(reply.get("lines"), dict) else reply
+        for i in batch:
+            if not str(found.get(str(i)) or "").strip():
+                raise RuntimeError("AI dịch thiếu dòng; chạy lại để làm tiếp")
+            out[i] = str(found[str(i)]).strip()
+    return out
+
+
+def translate(cues: list[dict], target: str, style: str = "natural", note: str = "", context: dict | None = None,
+              done: list[str] | None = None, save=lambda lines: None, see=None) -> list[str]:
+    """Trả về mỗi phụ đề một dòng dịch. `done` là phần đã dịch từ lần chạy trước, `save` lưu sau mỗi lô.
+    `context` được bổ sung thuật ngữ mới trong lúc dịch. `see(i)` trả ảnh JPEG của câu i, None là không dùng hình."""
+    context = context or analyze(cues, target, note)
+    lines = list(done or [])
+    look = (' Nếu có câu mà phải nhìn hình mới dịch đúng ("cái này", không rõ ai hay vật gì), thêm khóa "look": [các id đó], '
+            f"tối đa {LOOKS} câu, đa số trường hợp là không cần." if see else "")
+    head = _rules(target, style, look)
+
     while len(lines) < len(cues):
         first = len(lines)
         last = _batch_end(cues, first)
         system = f"{head}\nHồ sơ video: {json.dumps(context, ensure_ascii=False)}\nGhi chú của người dùng: {note or 'không có'}"
         batch = {str(i): {**_line(cues[i], cues[i]["text"]), "max": _budget(cues[i])}
                  for i in range(first, last)}
-        result: dict[str, str] = {}
+        result: dict[str, str] = {k: "" for k, v in batch.items() if not v["text"]}  # dòng người dùng thêm mà không ghi câu gốc
         terms, unclear = {}, []
         for attempt in range(3):
             missing = {k: v for k, v in batch.items() if k not in result}

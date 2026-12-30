@@ -1,0 +1,28 @@
+body{font:15px system-ui;max-width:960px;margin:auto;padding:16px;color:#1b1b1f}
+body.wide{max-width:1500px}
+input,select,textarea{font:inherit;padding:6px;box-sizing:border-box}
+button{font:inherit;padding:7px 14px;cursor:pointer}
+label{margin-right:14px;white-space:nowrap}
+details{margin:12px 0;border-top:1px solid #ddd;padding-top:10px}summary{cursor:pointer;font-weight:600}
+table{width:100%;border-collapse:collapse}td{padding:4px;vertical-align:top}
+td input,details>textarea{width:100%}
+video{width:100%;max-height:52vh;background:#000}
+#state{position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px 16px;background:#1b1b1f;color:#fff;z-index:5}#state:empty{display:none}
+.help{color:#666;font-size:13px}.field{display:grid;grid-template-columns:260px 1fr;gap:4px 14px;margin:10px 0}.field .help{grid-column:2}
+.field label{white-space:normal}
+#work{display:grid;grid-template-columns:minmax(320px,2fr) 3fr;gap:20px;align-items:start}
+#side{position:sticky;top:8px;max-height:calc(100vh - 60px);overflow:auto}
+#tools{position:sticky;top:0;background:#fff;padding:8px 0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #bbb}
+#tools button{padding:5px 10px}
+.row{display:grid;grid-template-columns:118px 1fr 1fr;gap:6px;padding:6px;border-bottom:1px solid #ddd;border-left:4px solid transparent}
+.row.single{grid-template-columns:118px 1fr}
+.row textarea{width:100%;min-height:54px;resize:vertical}.row .time{width:100%;padding:3px;font-variant-numeric:tabular-nums}
+.row select{width:100%;padding:2px;margin-top:3px}
+.row.cur{border-left-color:#2563eb;background:#eef4ff}.row.now{border-left-color:#16a34a}
+.row.doubt{background:#fff3cd}.row.slow textarea.out{border:2px solid #d9822b}.row.over .time{border-color:#c00}
+.row .why{grid-column:1/-1;color:#8a5a00;font-size:13px}
+#rows.only .row:not(.doubt):not(.slow):not(.over){display:none}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair label{white-space:normal;margin:0}.pair input:not([type=checkbox]),.pair select{width:100%}
+input[type=color]{height:34px;padding:2px}
+#shot{width:100%;margin-top:8px}
+@media(max-width:900px){#work{grid-template-columns:1fr}#side{position:static;max-height:none}.field{grid-template-columns:1fr}.field .help{grid-column:1}}

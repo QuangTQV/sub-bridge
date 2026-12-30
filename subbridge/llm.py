@@ -151,3 +151,15 @@ def complete(system: str, user: str, images: list[bytes] = ()) -> str | None:
         if text and text.strip():
             return text.strip()
     return None
+
+
+def check() -> list[tuple[str, str]]:
+    """Gọi thử từng nguồn trong LLM_CHAIN: [(tên, kết quả)]."""
+    out = []
+    for name in chain():
+        try:
+            text = PROVIDERS[name]("Chỉ trả lời đúng một chữ.", "Trả lời: OK", [])
+            out.append((name, "chạy được" if text and text.strip() else "chưa cấu hình, chưa đăng nhập hoặc hết hạn mức"))
+        except Exception as error:
+            out.append((name, f"lỗi {type(error).__name__}"))
+    return out

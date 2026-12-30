@@ -138,7 +138,7 @@ def _edge(text: str, voice: str, path: Path) -> None:
 
     for attempt in range(4):
         try:
-            asyncio.run(edge_tts.Communicate(text, voice).save(str(path)))
+            asyncio.run(asyncio.wait_for(edge_tts.Communicate(text, voice).save(str(path)), 25))  # có lúc treo luôn
             return
         except Exception:  # dịch vụ thỉnh thoảng ngắt kết nối
             if attempt == 3:
@@ -163,18 +163,44 @@ def _piper(text: str, voice: str, path: Path) -> None:
 ENGINES = {"edge": _edge, "openai": _openai, "piper": _piper}
 
 
-def _voices_for(target: str, who: list, people: list[dict]) -> tuple[str, dict]:
+OPENAI_VOICES = ("alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse")
+
+
+def options(target: str) -> list[dict]:
+    """Các giọng chọn được cho ngôn ngữ này: [{name, gender}]."""
+    engine, default = config.get("DUB_ENGINE", "edge"), config.get("DUB_VOICE")
+    if engine == "edge":
+        found = [{"name": v["ShortName"], "gender": {"Male": "nam", "Female": "nữ"}.get(v["Gender"], "")} for v in candidates(target, _edge_voices())]
+    else:
+        found = [{"name": n, "gender": ""} for n in (OPENAI_VOICES if engine == "openai" else ())]
+    if default and default not in [v["name"] for v in found]:
+        found.insert(0, {"name": default, "gender": ""})
+    return found
+
+
+def valid_choice(choice, names) -> bool:
+    """Đúng dạng 'tên giọng@cao độ' và là giọng đang có."""
+    name, _, pitch = str(choice).rpartition("@")
+    return name in names and bool(re.fullmatch(r"[01](\.\d{1,2})?", pitch)) and 0.7 <= float(pitch) <= 1.5
+
+
+def voices_for(target: str, who: list, people: list[dict], chosen: dict | None = None) -> tuple[str, dict]:
+    """(nguồn giọng, {nhãn: 'tên giọng@cao độ'}). Giọng đã chọn mà nguồn hiện tại không có thì chọn lại tự động."""
+    if chosen:
+        names = [v["name"] for v in options(target)]
+        chosen = {label: choice for label, choice in chosen.items() if valid_choice(choice, names)}
     engine, default = config.get("DUB_ENGINE", "edge"), config.get("DUB_VOICE")
     if engine not in ENGINES:
         raise RuntimeError(f"DUB_ENGINE phải là một trong: {', '.join(ENGINES)}")
     if engine != "edge":
         if engine == "piper" and not default:
             raise RuntimeError("DUB_ENGINE=piper cần DUB_VOICE là đường dẫn file giọng .onnx")
-        return engine, {label: default or "alloy" for label in who}
+        return engine, {label: (chosen or {}).get(label) or f"{default or 'alloy'}@1" for label in who}
     found = candidates(target, _edge_voices())
     if not found and not default:
         raise RuntimeError(f"Chưa có giọng đọc cho ngôn ngữ '{target}'. Thử dùng mã ngôn ngữ (vi, en, ja) hoặc đặt DUB_VOICE trong .env")
-    return engine, cast(who, people, found, default)
+    # Chọn giọng cho một người không làm đổi giọng tự chọn của người khác, đúng như bảng giọng đang hiện.
+    return engine, {**cast(who, people, found, default), **(chosen or {})}
 
 
 def _samples(path: Path, speed: float = 1.0):
@@ -190,37 +216,48 @@ def _samples(path: Path, speed: float = 1.0):
     return data[max(0, loud[0] - pad):loud[-1] + pad]
 
 
-def speech(spoken: list[dict], target: str, people: list[dict], folder: Path) -> list[Path]:
-    """Tạo giọng cho mọi câu, lưu theo nội dung và giọng nên chạy lại chỉ làm phần còn thiếu."""
-    engine, chosen = _voices_for(target, [u["who"] for u in spoken], people)
-    folder.mkdir(parents=True, exist_ok=True)
-    paths = [folder / (hashlib.sha1(f"{engine}|{chosen[u['who']]}|{u['text']}".encode()).hexdigest()[:20] + ".audio") for u in spoken]
-    todo = {p: u for p, u in zip(paths, spoken) if not p.exists()}
+def _clip(folder: Path, engine: str, choice: str, text: str) -> Path:
+    return folder / (hashlib.sha1(f"{engine}|{choice}|{text}".encode()).hexdigest()[:20] + ".audio")
 
-    def make(path: Path, item: dict) -> None:
-        partial = path.with_suffix(".wav" if engine == "piper" else ".mp3")
-        name, _, pitch = chosen[item["who"]].partition("@")
-        ENGINES[engine](item["text"], name, partial)
-        if not partial.exists() or partial.stat().st_size < 100:
-            raise RuntimeError("giọng đọc trả về file rỗng")
-        if pitch not in ("", "1"):  # đổi trên máy vì dịch vụ miễn phí từ chối yêu cầu đổi cao độ
-            partial = media.pitch(partial, partial.with_suffix(".pitch.wav"), float(pitch))
-        partial.replace(path)
+
+def say(folder: Path, engine: str, choice: str, text: str) -> Path:
+    """Đọc một câu ra file, lưu lại để lần sau khỏi tạo."""
+    path = _clip(folder, engine, choice, text)
+    if path.exists():
+        return path
+    folder.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".wav" if engine == "piper" else ".mp3")
+    name, _, pitch = choice.rpartition("@")
+    ENGINES[engine](text, name, partial)
+    if not partial.exists() or partial.stat().st_size < 100:
+        raise RuntimeError("giọng đọc trả về file rỗng")
+    if float(pitch) != 1:  # đổi trên máy vì dịch vụ miễn phí từ chối yêu cầu đổi cao độ
+        partial = media.pitch(partial, partial.with_suffix(".pitch.wav"), float(pitch))
+    partial.replace(path)
+    return path
+
+
+def speech(spoken: list[dict], target: str, people: list[dict], folder: Path, chosen: dict | None = None) -> list[Path]:
+    """Tạo giọng cho mọi câu, lưu theo nội dung và giọng nên chạy lại chỉ làm phần còn thiếu."""
+    engine, voice = voices_for(target, [u["who"] for u in spoken], people, chosen)
+    paths = [_clip(folder, engine, voice[u["who"]], u["text"]) for u in spoken]
+    todo = {p: u for p, u in zip(paths, spoken) if not p.exists()}
 
     # Một câu lỗi không làm hỏng cả lượt: để dành, làm nốt các câu khác rồi quay lại với nhịp chậm hơn.
     left, total, workers = list(todo.items()), len(todo), 1 if engine == "piper" else 4
+    if left:
+        log.info("Đang tạo giọng đọc cho %s câu", total)
     while left:
         failed, error = [], None
         with ThreadPoolExecutor(workers) as pool:
-            jobs = {pool.submit(make, p, u): (p, u) for p, u in left}
+            jobs = {pool.submit(say, folder, engine, voice[u["who"]], u["text"]): (p, u) for p, u in left}
             for n, job in enumerate(as_completed(jobs), 1):
                 try:
                     job.result()
                 except Exception as problem:
                     failed.append(jobs[job])
                     error = problem
-                if n % 10 == 0 or n == len(jobs):
-                    log.info("Đang tạo giọng đọc %s/%s câu", total - len(left) + n - len(failed), total)
+                log.info("Đang tạo giọng đọc %s/%s câu", total - len(left) + n - len(failed), total)
         if len(failed) == len(left):  # cả lượt không được câu nào thì lỗi thật, không phải chập chờn
             raise RuntimeError(f"Tạo giọng đọc lỗi ({type(error).__name__}), chạy lại sẽ làm tiếp phần còn thiếu") from error
         left, workers = failed, 1

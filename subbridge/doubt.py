@@ -33,4 +33,4 @@ def reasons(cues: list[dict]) -> dict[int, str]:
         if i - first >= 3:  # máy nghe bị kẹt thường lặp y nguyên một câu nhiều lần
             out.update({k: "lặp lại nhiều lần liền" for k in range(first, i)})
         first = i
-    return out
+    return {i: why for i, why in out.items() if not cues[i].get("checked")}  # bỏ dòng người dùng đã xem

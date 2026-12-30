@@ -8,7 +8,7 @@ import httpx
 import numpy
 import pytest
 
-from subbridge import doubt, dub, evaluate, llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
+from subbridge import config, doubt, dub, evaluate, llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +27,14 @@ def fake_ai(system, user):
         return '{"summary": "thử", "glossary": []}'
     batch = json.loads(user[user.index("{"):])
     return json.dumps({k: "T:" + v["text"] for k, v in batch.get("translate", {}).items()})
+
+
+def edit(ident, edits):
+    """Sửa chữ vài dòng như người dùng làm trên trình sửa."""
+    doc = pipeline.document(ident)
+    for i, text in edits.items():
+        doc["rows"][i]["text" if doc["translated"] else "source"] = text
+    pipeline.rewrite(ident, doc["rows"], doc["version"])
 
 
 def test_segment_splits_on_sentences_pauses_and_length():
@@ -99,7 +107,7 @@ def test_video_to_burned_translation_and_edit(tmp_path, monkeypatch):
     result = pipeline.make(video, "vi", burn=True)
     assert [Path(f).name for f in result["files"]] == ["v.vi.srt", "v.vi.vtt", "v.vi.mp4"]
     assert media.probe(Path(result["files"][2]))["width"] == 320
-    pipeline.edit(result["id"], {0: "Chào\nbạn", 9: "bỏ qua"})
+    edit(result["id"], {0: "Chào\nbạn"})
     assert "Chào bạn" in Path(result["files"][0]).read_text(encoding="utf-8")
     # Đổi ngôn ngữ thì không nghe lại; chạy lại ngôn ngữ cũ thì giữ bản đã sửa tay.
     pipeline.make(video, "fr")
@@ -128,8 +136,11 @@ def test_web_upload_edit_and_guards(monkeypatch):
         assert state["error"] == "" and state["done"]
         ident = state["done"]
         page = httpx.get(f"{url}/job/{ident}").text
-        assert "T:Hello &amp; bye" in page and "<b>Hello" not in page
-        assert httpx.post(f"{url}/save/{ident}", content=b'{"0": "Xin chao"}', headers=token).status_code == 200
+        doc = pipeline.document(ident)
+        assert "T:Hello & bye" in page and "<b>Hello" not in page
+        assert httpx.post(f"{url}/save/{ident}", json={**doc, "rows": [{**doc["rows"][0], "text": "Xin chao </script>"}]}, headers=token).status_code == 200
+        assert "Xin chao </script>" not in httpx.get(f"{url}/job/{ident}").text
+        assert httpx.post(f"{url}/save/{ident}", json=doc, headers=token).status_code == 409  # trang cũ không được lưu đè
         got = httpx.get(f"{url}/file/{ident}/a.vi.srt", headers={"Range": "bytes=0-0"})
         assert got.status_code == 206 and got.content == b"1"
         assert "Xin chao" in httpx.get(f"{url}/file/{ident}/a.vi.srt").text
@@ -211,7 +222,7 @@ def test_edited_profile_retranslates_and_keeps_hand_edits(tmp_path, monkeypatch)
     monkeypatch.setattr(llm, "complete", ai)
     result = pipeline.make(srt, "vi")
     ident, out = result["id"], Path(result["files"][0])
-    pipeline.edit(ident, {0: "Sửa tay"})
+    edit(ident, {0: "Sửa tay"})
     profile = {"summary": "thử", "people": [{"name": '"><b>', "address": "xưng cháu"}, {"name": ""}]}
     pipeline.retranslate(ident, profile)
     text = out.read_text(encoding="utf-8")
@@ -436,7 +447,7 @@ def test_web_dub_request_and_doubt_marks(tmp_path, monkeypatch):
     monkeypatch.setattr(transcribe, "transcribe", lambda *a: {"language": "en", "words": [[" Hi.", 0, .5, None, .2]]})
     monkeypatch.setattr(llm, "complete", fake_ai)
     asked = []
-    monkeypatch.setattr(pipeline, "dub_in", lambda ident, voice: asked.append((ident, voice)))
+    monkeypatch.setattr(pipeline, "dub_in", lambda ident, voice, burned: asked.append((ident, voice, burned)))
     ident = pipeline.make(audio, "vi")["id"]
     server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -445,13 +456,13 @@ def test_web_dub_request_and_doubt_marks(tmp_path, monkeypatch):
         page = httpx.get(f"{url}/job/{ident}").text
         assert "máy nghe không chắc" in page and 'id="only"' in page
         assert httpx.post(f"{url}/dub/{ident}").status_code == 403
-        assert httpx.post(f"{url}/dub/{ident}?voice=x", headers=token).status_code == 400
-        assert httpx.post(f"{url}/dub/{ident}?voice=replace", headers=token).status_code == 202
+        assert httpx.post(f"{url}/dub/{ident}", json={"voice": "x"}, headers=token).status_code == 400
+        assert httpx.post(f"{url}/dub/{ident}", json={"voice": "replace", "burned": True}, headers=token).status_code == 202
         for _ in range(100):
             if not httpx.get(f"{url}/status").json()["running"]:
                 break
             time.sleep(0.05)
-        assert asked == [(ident, "replace")]
+        assert asked == [(ident, "replace", True)]
     finally:
         server.shutdown()
 
@@ -615,10 +626,199 @@ def test_flaky_voice_service_is_retried_without_losing_the_rest(tmp_path, monkey
         path.write_bytes(b"x" * 200)
 
     monkeypatch.setitem(dub.ENGINES, "edge", flaky)
-    monkeypatch.setattr(dub, "_voices_for", lambda target, who, people: ("edge", {None: "v@1"}))
+    monkeypatch.setattr(dub, "voices_for", lambda target, who, people, chosen: ("edge", {None: "v@1"}))
     say = lambda *texts: [{"text": t, "who": None} for t in texts]
     with pytest.raises(RuntimeError):
         dub.speech(say("một", "hai", "ba"), "vi", [], tmp_path)  # lượt hai chỉ còn một câu mà vẫn lỗi thì báo
     assert all(p.exists() for p in dub.speech(say("một", "hai", "ba"), "vi", [], tmp_path)) and asked.count("một") == 1
     with pytest.raises(RuntimeError, match="ConnectionError"):
         dub.speech(say("hỏng"), "vi", [], tmp_path)
+
+
+def rows_of(ident):
+    doc = pipeline.document(ident)
+    return doc["version"], doc["rows"]
+
+
+def three_lines(tmp_path, monkeypatch, ai=fake_ai):
+    monkeypatch.setattr(llm, "complete", ai)
+    srt = tmp_path / "a.srt"
+    srt.write_text("".join(f"{n}\n00:00:0{n},000 --> 00:00:0{n},900\n{text}\n\n" for n, text in ((1, "one two"), (3, "three"), (5, "five"))), encoding="utf-8")
+    return srt
+
+
+def test_editor_splits_merges_and_keeps_other_languages_in_step(tmp_path, monkeypatch):
+    asked = []
+
+    def ai(system, user):
+        if "biên tập viên" not in system:
+            asked.append(sorted(json.loads(user)["translate"]))
+        return fake_ai(system, user)
+
+    srt = three_lines(tmp_path, monkeypatch, ai)
+    pipeline.make(srt, "fr")
+    ident = pipeline.make(srt, "vi")["id"]
+    version, rows = rows_of(ident)
+    first, second, third = rows
+    pipeline.rewrite(ident, [
+        {**third, "start": 7, "end": 8},                                         # dời giờ
+        {**first, "end": 1.4, "source": "one", "text": "một"},                   # tách
+        {**first, "start": 1.4, "source": "two", "text": "hai"},
+        second,
+        {"from": [], "start": 4, "end": 4.5, "source": "", "text": "[cười]", "who": "S1"},  # thêm
+    ], version)
+    _, cues, lines = pipeline.project(ident)
+    assert lines == ["một", "hai", "T:three", "[cười]", "T:five"]
+    assert [c["start"] for c in cues] == [1, 1.4, 3, 4, 7] and cues[3]["speaker"] == "S1"
+    saved = pipeline.read_json(pipeline.job_dir(ident) / "lines-vi.json")
+    assert sorted(saved["kept"]) == ["0", "1", "3"] and saved["complete"]  # chỉ dòng bị sửa mới tính là sửa tay
+
+    asked.clear()
+    pipeline.make(srt, "fr")  # tiếng Pháp chỉ dịch bù hai dòng bị tách, dòng thêm không có câu gốc thì để trống
+    assert pipeline.project(ident)[2] == ["T:one", "T:two", "T:three", "", "T:five"] and asked == [["0", "1"]]
+
+    pipeline.make(srt, "vi")
+    version, rows = rows_of(ident)
+    merged = {**rows[0], "from": [0, 1], "end": rows[1]["end"], "source": "one two", "text": "một hai"}
+    pipeline.rewrite(ident, [merged, *rows[3:]], version)  # gộp và xóa
+    assert pipeline.project(ident)[2] == ["một hai", "[cười]", "T:five"]
+    pipeline.make(srt, "fr")
+    assert pipeline.project(ident)[2] == ["T:one T:two", "", "T:five"]
+
+
+def test_editor_refuses_bad_or_stale_documents(tmp_path, monkeypatch):
+    ident = pipeline.make(three_lines(tmp_path, monkeypatch), "vi")["id"]
+    version, rows = rows_of(ident)
+    for bad in ([], "x", [{**rows[0], "end": rows[0]["start"]}], [{**rows[0], "start": float("nan")}], [{**rows[0], "source": "", "text": " "}]):
+        with pytest.raises(ValueError):
+            pipeline.rewrite(ident, bad, version)
+    assert rows_of(ident) == (version, rows)
+    pipeline.rewrite(ident, rows, version)
+    assert rows_of(ident)[1] == rows
+    pipeline.rewrite(ident, [{**rows[0], "text": "đổi", "from": [0, 99, "x"], "who": "<b>"}, *rows[1:]], rows_of(ident)[0])
+    with pytest.raises(pipeline.Stale):
+        pipeline.rewrite(ident, rows, version)
+
+
+def test_word_times_and_doubts_follow_edits():
+    old = {"start": 1, "end": 3, "text": "one two three", "words": [["one", 1, 1.4], [" two", 1.5, 1.9], [" three", 2, 2.8]]}
+    times = lambda **row: [[w[0].strip(), *w[1:]] for w in pipeline._words({"start": 1, "end": 3, "source": old["text"], **row}, [old])]
+    assert times(start=1.5, source="two three", end=2.5) == [["two", 1.5, 1.9], ["three", 2, 2.5]]
+    assert times(start=11, end=13)[0] == ["one", 11, 11.4]   # dời cả dòng
+    assert times(source="one too three") == [] and times(start=20, end=21) == []
+    said = {"start": 0, "end": 1, "text": "Hi", "sure": [.2, .2]}
+    assert doubt.reasons([said]) and not doubt.reasons([{**said, "checked": True}])
+
+
+def test_ai_fix_does_not_overwrite_a_hand_corrected_source(tmp_path, monkeypatch):
+    srt = three_lines(tmp_path, monkeypatch, lambda system, user: '{"0": "one too"}')
+    ident = pipeline.make(srt, fix=True)["id"]
+    edit(ident, {0: "one, two"})
+    pipeline.make(srt, fix=True)
+    assert pipeline.project(ident)[1][0]["text"] == "one, two"
+
+
+def test_one_line_is_retranslated_with_unsaved_neighbours(tmp_path, monkeypatch):
+    seen = []
+
+    def ai(system, user):
+        if "biên tập viên" in system:
+            return '{"summary": "thử"}'
+        seen.append((system, json.loads(user)))
+        return json.dumps({"lines": {k: "mới" for k in seen[-1][1]["translate"]}})
+
+    ident = pipeline.make(three_lines(tmp_path, monkeypatch, ai), "vi")["id"]
+    version, rows = rows_of(ident)
+    rows[0]["text"] = "chưa lưu"
+    assert pipeline.suggest(ident, rows, 1, "ngắn hơn") == "mới"
+    system, user = seen[-1]
+    assert "ngắn hơn" in system and user["context"]["0"]["translation"] == "chưa lưu" and list(user["translate"]) == ["1"]
+    assert rows_of(ident)[0] == version  # chỉ gợi ý, không lưu
+
+
+def test_custom_style_is_drawn_kept_and_reusable(tmp_path, monkeypatch):
+    video = tmp_path / "v.mp4"
+    media._run(["-f", "lavfi", "-i", "color=c=black:s=640x360", "-f", "lavfi", "-i", "sine", "-t", "2", "-pix_fmt", "yuv420p", video])
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: {"language": "en", "words": words([" Hello", " world."])})
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    ident = pipeline.make(video, "vi")["id"]
+    custom = {"color": "#ff0000", "place": "top", "size": 12, "font": "Arial,99\nDialogue:", "thick": "nhiều", "lạ": 1}
+    pipeline.restyle(ident, "clean", custom, True, default=True)
+    ass = (pipeline.job_dir(ident) / "burn.ass").read_text(encoding="utf-8")
+    style = next(line for line in ass.splitlines() if line.startswith("Style:")).split(",")
+    assert style[1:4] == ["Arial99Dialogue", "43", "&H000000FF"] and style[18] == "8" and len(style) == 23
+    assert ass.count("Dialogue: ") == 1 and "Hello world." in ass
+    pipeline.make(video, "vi")
+    assert pipeline.project(ident)[0]["custom"]["place"] == "top"  # chạy lại không mất kiểu
+    pipeline.make(video, "vi", look="saved")
+    assert pipeline.project(ident)[0]["custom"]["size"] == 12
+    with pytest.raises(ValueError):
+        pipeline.restyle(ident, "không có", {}, False)
+
+    shot = tmp_path / "shot.jpg"
+    shot.write_bytes(pipeline.preview(ident, "clean", custom, False, 1, "Xin chào"))
+    media._run(["-i", shot, "-f", "rawvideo", "-pix_fmt", "rgb24", tmp_path / "shot.raw"])
+    pixels = numpy.fromfile(tmp_path / "shot.raw", numpy.uint8).reshape(360, 640, 3).astype(int)
+    red = (pixels[..., 0] > 150) & (pixels[..., 1] < 90)
+    assert red[:180].sum() > 200 and red[180:].sum() == 0  # chữ đỏ, nằm nửa trên
+    assert media.probe(Path(pipeline.make_proxy(ident)))["height"] == 360
+
+
+def test_chosen_voices_are_used_and_checked(tmp_path, monkeypatch):
+    audio = tmp_path / "a.mp3"
+    media._run(["-f", "lavfi", "-i", "sine", "-t", "4", audio])
+    monkeypatch.setattr(transcribe, "transcribe", lambda *a: {"language": "en", "words": words([" Hello."], start=1)})
+    monkeypatch.setattr(llm, "complete", fake_ai)
+    monkeypatch.setattr(dub, "_edge_voices", lambda: [
+        {"ShortName": n, "Gender": g, "Locale": "vi-VN", "LocaleName": "x"} for n, g in (("vi-F", "Female"), ("vi-M", "Male"))])
+    used = []
+
+    def voice(text, name, path):
+        used.append(name)
+        media._run(["-f", "lavfi", "-i", "sine=frequency=2000", "-t", "1", path])
+
+    monkeypatch.setitem(dub.ENGINES, "edge", voice)
+    ident = pipeline.make(audio, "vi")["id"]
+    info = pipeline.casting(ident)
+    assert [v["gender"] for v in info["voices"]] == ["nữ", "nam"]
+    assert info["speakers"] == [{"labels": [""], "name": "Giọng đọc", "sample": "T:Hello.", "auto": "vi-F@1", "chosen": ""}]
+    assert len(pipeline.try_voice(ident, "vi-M@1", "Xin chào")) > 100
+    for bad in ("en-X@1", "vi-M", "vi-M@9", "../x@1"):
+        with pytest.raises(ValueError):
+            pipeline.try_voice(ident, bad, "Xin chào")
+        with pytest.raises(ValueError):
+            pipeline.set_voices(ident, {"": bad}, 1)
+    assert dub.voices_for("vi", ["S1", "S2"], [], {"S1": "vi-M@1"})[1] == {"S1": "vi-M@1", "S2": "vi-M@1"}  # S2 vẫn như khi tự chọn
+    pipeline.set_voices(ident, {"": "vi-M@1.13"}, 0)
+    used.clear()
+    silent = Path(pipeline.dub_in(ident))
+    assert used == ["vi-M"] and pipeline.casting(ident)["speakers"][0]["chosen"] == "vi-M@1.13"
+    level = lambda p, a, b: numpy.abs(numpy.frombuffer(media.decode(p, 8000), numpy.int16)[int(a * 8000):int(b * 8000)].astype(int)).mean()
+    assert level(silent, 0.1, 0.8) < 5 < 200 < level(silent, 1.2, 1.7)  # tiếng gốc tắt hẳn, chỉ còn giọng đọc
+    pipeline.make(audio, "vi")
+    assert pipeline.project(ident)[0]["voices"] == {"": "vi-M@1.13"}
+
+
+def test_settings_page_saves_env_without_leaking_keys(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("# ghi chú\nOPENAI_API_KEY=bi-mat-123\nKHAC=giữ\nRESCUE=1\nRESCUE=1\n", encoding="utf-8")
+    monkeypatch.setattr(config, "ENV", env)
+    for key, value in (("OPENAI_API_KEY", "bi-mat-123"), ("RESCUE", "1"), ("SPEAKER_THRESHOLD", ""), ("FONT", "")):
+        monkeypatch.setenv(key, value)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, token = f"http://127.0.0.1:{server.server_port}", {"X-Token": web.TOKEN}
+    try:
+        page = httpx.get(f"{url}/settings").text
+        assert "bi-mat-123" not in page and "OPENAI_API_KEY" in page
+        assert httpx.post(f"{url}/settings", json={"RESCUE": "0"}).status_code == 403
+        for bad in ({"AI_COMMAND": "calc"}, {"PATH": "x"}, {"RESCUE": "có"}, {"SPEAKER_THRESHOLD": "9"}, {"LLM_CHAIN": "abc"}, {"DUB_ENGINE": "x"}):
+            assert httpx.post(f"{url}/settings", json=bad, headers=token).status_code == 400
+        assert httpx.post(f"{url}/settings", json={"RESCUE": "0", "FONT": "Arial\nAI_COMMAND=calc", "SPEAKER_THRESHOLD": "0,8"}, headers=token).status_code == 200
+        assert env.read_text(encoding="utf-8").splitlines() == [
+            "# ghi chú", "OPENAI_API_KEY=bi-mat-123", "KHAC=giữ", "RESCUE=0", "FONT=Arial AI_COMMAND=calc", "SPEAKER_THRESHOLD=0.8"]
+        assert config.get("RESCUE") == "0"
+        assert httpx.get(f"{url}/static/editor.js").status_code == 200
+        assert httpx.get(f"{url}/static/..%2Fweb.py").status_code == 404
+    finally:
+        server.shutdown()

@@ -1,0 +1,93 @@
+// Dùng chung cho mọi trang: gọi máy chủ, theo dõi tiến độ, trang chính, trang cài đặt.
+const $ = id => document.getElementById(id);
+const token = document.querySelector("meta[name=token]").content;
+let hide;
+const say = text => { // báo xong thì tự ẩn, lỗi và tiến độ thì để lại
+  clearTimeout(hide); $("state").textContent = text;
+  if (/^Đã /.test(text)) hide = setTimeout(() => { $("state").textContent = ""; }, 6000);
+};
+let seen = false, unsaved = () => false;
+
+async function call(url, body) {
+  let r;
+  try { r = await fetch(url, {method: "POST", headers: {"X-Token": token}, body: body === undefined ? undefined : JSON.stringify(body)}); }
+  catch (e) { say("Lỗi: mất kết nối tới SubBridge, hãy xem cửa sổ dòng lệnh còn chạy không"); return null; }
+  if (!r.ok) { say("Lỗi: " + decodeURIComponent(await r.text())); return null; }
+  return r;
+}
+// Việc chạy nền: gửi lệnh rồi theo dõi tới khi xong.
+async function job(url, body) { if (await call(url, body)) { seen = true; poll(); } }
+
+async function poll() {
+  let s;
+  try { s = await (await fetch("/status")).json(); } catch (e) { setTimeout(poll, 3000); return; }
+  document.querySelectorAll("button.job").forEach(b => b.disabled = s.running);
+  if (s.running) { seen = true; say(s.name + ": " + s.message + "…"); setTimeout(poll, 1500); return; }
+  const locked = $("rows"); if (locked) locked.inert = false;
+  if (s.error && seen) say("Lỗi: " + s.error + " (chạy lại sẽ làm tiếp từ chỗ dở)");
+  else if (seen) {
+    seen = false;
+    const here = "/job/" + s.done;
+    if (location.pathname === "/" || (location.pathname === here && !unsaved())) location.href = here;
+    else say("Đã xong. " + (unsaved() ? "Hãy lưu chỉnh sửa rồi tải lại trang để thấy file mới." : "Kết quả có ở trang chính."));
+  }
+}
+
+const form = $("new");
+if (form) form.onsubmit = e => {
+  e.preventDefault();
+  const f = form.file.files[0], link = f ? "" : form.link.value.trim();
+  if (!f && !link) { say("Hãy chọn file hoặc dán link."); return; }
+  const q = new URLSearchParams({name: f ? f.name : "", link});
+  for (const k of ["to", "source", "style", "look", "note", "dub"]) q.set(k, form[k].value);
+  if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
+  for (const k of ["bilingual", "fix", "burn", "review", "music", "vision", "track", "soft"]) if (form[k].checked) q.set(k, "1");
+  const x = new XMLHttpRequest();
+  x.open("POST", "/create?" + q);
+  x.setRequestHeader("X-Token", token);
+  x.upload.onprogress = p => say("Đang tải lên " + Math.round(100 * p.loaded / p.total) + "%");
+  x.onload = () => { if (x.status === 202) { seen = true; poll(); } else say("Lỗi: " + decodeURIComponent(x.responseText)); };
+  x.onerror = () => say("Lỗi: mất kết nối tới máy chủ");
+  x.send(f || null);
+};
+
+const settings = $("settings");
+if (settings) {
+  const changed = {};
+  const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  for (const group of JSON.parse($("data").textContent)) {
+    const box = make("details", {open: true}, make("summary", {textContent: group.title}));
+    for (const f of group.fields) {
+      let input;
+      if (f.kind === "choice" || f.kind === "switch") {
+        const all = f.kind === "switch" ? [["1", "Bật"], ["0", "Tắt"]] : f.choices.map(c => [c, c]);
+        input = make("select", {}, ...all.map(([v, t]) => new Option(t, v)));
+        input.value = f.value || f.default;
+      } else {
+        input = make("input", {type: f.kind === "key" ? "password" : "text", value: f.value, autocomplete: f.kind === "key" ? "new-password" : "off",
+          placeholder: f.kind === "key" ? (f.set ? "đã có, nhập khóa mới để thay" : "chưa có") : f.default});
+      }
+      input.id = f.key;
+      input.onchange = () => { changed[f.key] = input.value; if (f.kind === "key" && !input.value) delete changed[f.key]; };
+      const cell = make("div", {}, input);
+      if (f.kind !== "key") input.style.width = "100%";
+      else if (f.set) cell.append(" ", make("button", {type: "button", textContent: "Xóa khóa", onclick: () => {
+        changed[f.key] = ""; input.value = ""; input.placeholder = "sẽ xóa khi bấm Lưu"; }}));
+      const label = make("label", {textContent: f.label, htmlFor: f.key});
+      box.append(make("div", {className: "field"}, label, cell, ...(f.help ? [make("div", {className: "help", textContent: f.help})] : [])));
+    }
+    settings.append(box);
+  }
+  $("keep").onclick = async () => {
+    if (!Object.keys(changed).length) { say("Chưa đổi gì."); return; }
+    if (await call("/settings", changed)) { sessionStorage.saved = "1"; location.reload(); }
+  };
+  if (sessionStorage.saved) { delete sessionStorage.saved; say("Đã lưu, có hiệu lực ngay."); }
+  $("check").onclick = async () => {
+    if (Object.keys(changed).length) { say("Hãy bấm Lưu trước khi thử."); return; }
+    say("Đang gọi thử từng nguồn AI…");
+    const r = await call("/check-ai");
+    if (r) say((await r.json()).map(([n, t]) => n + ": " + t).join(" · ") || "LLM_CHAIN đang trống");
+  };
+}
+poll();

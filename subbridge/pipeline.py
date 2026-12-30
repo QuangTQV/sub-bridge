@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 from . import config, doubt, dub, media, segment, separate, speakers as voices, subtitles, transcribe, translate
@@ -159,9 +160,9 @@ def load_context(folder: Path, to: str) -> dict:
     return saved
 
 
-def _overlay(cues: list[dict], lines: list[str], kept: dict) -> list[str]:
+def _overlay(cues: list[dict], lines: list, kept: dict) -> list[str]:
     """Đủ một dòng cho mỗi phụ đề (chưa dịch tới thì để câu gốc), dòng sửa tay luôn thắng."""
-    out = lines[:len(cues)] + [c["text"] for c in cues[len(lines):]]
+    out = [c["text"] if i >= len(lines) or lines[i] is None else lines[i] for i, c in enumerate(cues)]
     for key, text in kept.items():
         if int(key) < len(out):
             out[int(key)] = text
@@ -192,6 +193,12 @@ def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, r
             context = {"for": [to, note], "data": clean_profile(translate.analyze(cues, to, note))}
         write_json(context_path, context)
         lines = translate.translate(cues, to, style, note, context["data"], lines, keep, see)
+        missing = [i for i, line in enumerate(lines) if line is None and str(i) not in kept]  # dòng vừa tách, gộp, thêm hoặc sửa câu gốc
+        if missing:
+            log.info("AI đang dịch %s dòng mới thay đổi", len(missing))
+            found = translate.redo(cues, lines, missing, to, style, note, context["data"])
+            lines = [found.get(i, line) for i, line in enumerate(lines)]
+        lines = _overlay(cues, lines, kept)
         if review and not reviewed:
             log.info("AI đang soát lại bản dịch")
             lines = translate.review(cues, lines, to, context["data"], note)
@@ -258,7 +265,13 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
             cue["text"] = text
         write_json(folder / "cues.json", {**read_json(folder / "cues.json"), "cues": cues})
 
-    project = {"id": ident, "name": source.stem, "source": str(source.resolve()), "to": to, "language": language,
+    old = read_json(folder / "project.json", {})
+    if look == "saved":
+        look, custom = saved_look()
+    else:
+        custom = old.get("custom") if old.get("look") == look else None
+    project = {**{k: old[k] for k in ("voices", "bed") if k in old}, "custom": custom or {},
+               "id": ident, "name": source.stem, "source": str(source.resolve()), "to": to, "language": language,
                "bilingual": bilingual, "look": look, "info": info, "files": []}
     write_json(folder / "project.json", project)
     files = export(ident)
@@ -270,6 +283,50 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
         files.append(dub_in(ident, voice, burn))
     warnings = translate.too_long(cues, lines) if lines else []
     return {"id": ident, "language": language, "files": files, "warnings": len(warnings), "doubts": len(doubt.reasons(cues))}
+
+
+def saved_look() -> tuple[str, dict]:
+    """Kiểu chữ người dùng lưu làm mặc định."""
+    saved = read_json(config.data_dir() / "style.json", {})
+    return saved.get("look", "clean"), saved.get("custom", {})
+
+
+def restyle(ident: str, look: str, custom: dict, bilingual: bool, default: bool = False) -> None:
+    """Đổi kiểu chữ sau khi đã tạo; có hiệu lực từ lần gắn vào video kế tiếp."""
+    data = project(ident)[0]
+    if look not in subtitles.LOOKS or not isinstance(custom, dict):
+        raise ValueError("Kiểu chữ không hợp lệ")
+    full = subtitles.design(look, custom, data["info"]["width"], data["info"]["height"], config.get("FONT", "Segoe UI"))
+    custom = {k: full[k] for k in custom if k in full}
+    write_json(job_dir(ident) / "project.json", {**data, "look": look, "custom": custom, "bilingual": bilingual})
+    if default:
+        write_json(config.data_dir() / "style.json", {"look": look, "custom": custom})
+    export(ident)
+
+
+def preview(ident: str, look: str, custom: dict, bilingual: bool, at: float, text: str, source_text: str = "") -> bytes:
+    """Ảnh một khung hình có phụ đề, vẽ bằng đúng bộ vẽ dùng khi gắn vào video."""
+    data, _, lines = project(ident)
+    source, info = Path(data["source"]), data["info"]
+    if not info["width"] or not source.exists():
+        raise RuntimeError("Cần còn file video gốc để xem thử")
+    words = text.split()
+    cue = {"start": 0, "end": 10, "text": source_text if lines else text,
+           "words": [[(" " if i else "") + w, i * 10 / len(words), (i + 1) * 10 / len(words)] for i, w in enumerate(words)]}
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / "preview.ass"
+        path.write_text(subtitles.ass([cue], info["width"], info["height"], [text] if lines else None, bilingual, look,
+                                      config.get("FONT", "Segoe UI"), custom), encoding="utf-8")
+        return media.still(source, path, max(0.0, min(at, info["duration"] - 0.2)))
+
+
+def make_proxy(ident: str) -> str:
+    data = project(ident)[0]
+    source = Path(data["source"])
+    if not data["info"]["width"] or not source.exists():
+        raise RuntimeError("Cần còn file video gốc để tạo bản xem thử")
+    log.info("Đang tạo bản xem thử cho trình duyệt")
+    return str(media.proxy(source, job_dir(ident) / "proxy.mp4"))
 
 
 def project(ident: str) -> tuple[dict, list[dict], list[str] | None]:
@@ -294,7 +351,7 @@ def export(ident: str) -> list[str]:
                f"{stem}.vtt": subtitles.vtt(cues, lines, data["bilingual"])}
     if info["width"]:
         outputs["burn.ass"] = subtitles.ass(cues, info["width"], info["height"], lines, data["bilingual"], data["look"],
-                                            config.get("FONT", "Segoe UI"))
+                                            config.get("FONT", "Segoe UI"), data.get("custom"))
     for name, text in outputs.items():
         (folder / name).write_text(text, encoding="utf-8")
     data["files"] = [n for n in outputs if n != "burn.ass"]
@@ -345,7 +402,8 @@ def dub_in(ident: str, voice: str = "over", burned: bool = False) -> str:
     if not spoken:
         raise RuntimeError("Bản dịch không có câu nào để đọc")
     people = clean_profile(load_context(folder, data["to"]).get("data"))["people"]
-    clips = dub.speech(spoken, data["to"], people, folder / "voice")
+    chosen = {label or None: choice for label, choice in data.get("voices", {}).items()}
+    clips = dub.speech(spoken, data["to"], people, folder / "voice", chosen)
     log.info("Đang xếp giọng đọc khớp thời gian")
     speech = folder / "dub.wav"
     late = dub.track(spoken, clips, info["duration"], speech)
@@ -358,7 +416,8 @@ def dub_in(ident: str, voice: str = "over", burned: bool = False) -> str:
             separate.background(source, music)
     log.info("Đang trộn tiếng")
     out = folder / f"{data['name']}.{tag(data['to'])}.dub.{'mp4' if info['width'] else 'mp3'}"
-    media.mix(source, speech, out, info, music, folder / "burn.ass" if burned and info["width"] else None)
+    media.mix(source, speech, out, info, music, folder / "burn.ass" if burned and info["width"] else None,
+              data.get("bed", 1.0))
     speech.unlink(missing_ok=True)
     data = read_json(folder / "project.json")
     data["files"] = [*[f for f in data["files"] if f != out.name], out.name]
@@ -366,24 +425,181 @@ def dub_in(ident: str, voice: str = "over", burned: bool = False) -> str:
     return str(out)
 
 
-def edit(ident: str, edits: dict[int, str]) -> None:
-    """Lưu các dòng người dùng sửa tay rồi xuất lại."""
+def casting(ident: str) -> dict:
+    """Ai đang đọc giọng nào, để người dùng chọn lại: {voices, speakers: [{labels, name, sample, auto, chosen}]}."""
     data, cues, lines = project(ident)
-    folder = job_dir(ident)
-    edits = {i: " ".join(t.split()) for i, t in edits.items() if 0 <= i < len(cues) and t.split()}
     if lines is None:
-        for i, text in edits.items():
-            cues[i]["text"] = text
-        write_json(folder / "cues.json", {**read_json(folder / "cues.json"), "cues": cues})
+        raise RuntimeError("Lồng tiếng cần có bản dịch")
+    people = clean_profile(load_context(job_dir(ident), data["to"]).get("data"))["people"]
+    spoken = dub.utterances(cues, lines)
+    owner, groups = dub.owners(people), {}
+    for item in spoken:  # một người bị tách thành nhiều nhãn thì chỉ hiện một dòng
+        index = owner.get(item["who"], 0 if len(people) == 1 else None)
+        group = groups.setdefault(item["who"] or "" if index is None else index, {
+            "labels": [], "name": people[index]["name"] if index is not None else item["who"] or "Giọng đọc", "sample": item["text"]})
+        if (item["who"] or "") not in group["labels"]:
+            group["labels"].append(item["who"] or "")
+    auto = dub.voices_for(data["to"], [u["who"] for u in spoken], people)[1] if spoken else {}
+    voices, stored = dub.options(data["to"]), data.get("voices", {})
+    names = [v["name"] for v in voices]
+    for group in groups.values():
+        choice = stored.get(group["labels"][0], "")
+        group.update(auto=auto[group["labels"][0] or None], chosen=choice if dub.valid_choice(choice, names) else "")
+    return {"voices": voices, "speakers": list(groups.values()), "bed": data.get("bed", 1.0)}
+
+
+def set_voices(ident: str, voices: dict, bed: float) -> None:
+    data = project(ident)[0]
+    names = [v["name"] for v in dub.options(data["to"])]
+    if not isinstance(voices, dict) or not 0 <= bed <= 2:
+        raise ValueError("Lựa chọn giọng không hợp lệ")
+    voices = {str(k): v for k, v in voices.items() if v}
+    if not all(dub.valid_choice(v, names) for v in voices.values()):
+        raise ValueError("Có giọng không dùng được cho ngôn ngữ này")
+    write_json(job_dir(ident) / "project.json", {**data, "voices": voices, "bed": bed})
+
+
+def try_voice(ident: str, choice: str, text: str) -> bytes:
+    """Nghe thử một câu."""
+    data = project(ident)[0]
+    if not dub.valid_choice(choice, [v["name"] for v in dub.options(data["to"])]):
+        raise ValueError("Không có giọng này")
+    if not any(c.isalnum() for c in text):
+        raise ValueError("Chưa có câu nào để đọc thử")
+    return dub.say(job_dir(ident) / "voice", config.get("DUB_ENGINE", "edge"), choice, text[:300]).read_bytes()
+
+
+class Stale(RuntimeError):
+    pass
+
+
+def revision(ident: str) -> str:
+    """Dấu vân tay của phụ đề đang lưu, để không lưu đè từ một trang đã cũ."""
+    folder, to = job_dir(ident), project(ident)[0]["to"]
+    digest = hashlib.sha1((folder / "cues.json").read_bytes())
+    if to:
+        digest.update((folder / f"lines-{tag(to)}.json").read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def document(ident: str) -> dict:
+    """Nội dung cho trình sửa. `from` là số thứ tự dòng đang lưu mà dòng này được tạo ra từ đó."""
+    data, cues, lines = project(ident)
+    odd = doubt.reasons(cues)
+    return {"id": ident, "version": revision(ident), "translated": lines is not None, "rows": [
+        {"from": [i], "start": c["start"], "end": c["end"], "source": c["text"], "text": lines[i] if lines else "",
+         "who": c.get("speaker") or "", "why": odd.get(i, ""), "checked": bool(c.get("checked"))} for i, c in enumerate(cues)]}
+
+
+def _clean_rows(rows, count: int, translated: bool) -> list[dict]:
+    out = []
+    if not isinstance(rows, list) or len(rows) > 50000:
+        raise ValueError("Dữ liệu phụ đề không hợp lệ")
+    for n, row in enumerate(rows, 1):
+        start, end = round(float(row["start"]), 3), round(float(row["end"]), 3)
+        if not 0 <= start < end < 360000:
+            raise ValueError(f"Dòng {n}: giờ kết thúc phải sau giờ bắt đầu")
+        source, text = (" ".join(str(row.get(k) or "").split())[:2000] for k in ("source", "text"))
+        if not source and not (translated and text):
+            continue
+        out.append({"start": start, "end": end, "source": source, "text": text, "checked": bool(row.get("checked")),
+                    "who": row["who"] if re.fullmatch(r"S\d{1,3}", str(row.get("who") or "")) else "",
+                    "from": sorted({i for i in row.get("from") or [] if type(i) is int and 0 <= i < count})})
+    if not out:
+        raise ValueError("Phải còn ít nhất một dòng")
+    return sorted(out, key=lambda r: r["start"])
+
+
+def _words(row: dict, olds: list[dict]) -> list:
+    """Mốc từng từ còn dùng được sau khi sửa dòng (cho kiểu sáng từng chữ); không khớp nữa thì trả rỗng."""
+    words = [list(w) for c in olds for w in c.get("words") or []]
+    wanted = "".join(row["source"].split())
+    for i in range(len(words)):
+        said = ""
+        for j in range(i, len(words)):
+            said += "".join(words[j][0].split())
+            if len(said) >= len(wanted):
+                break
+        if said == wanted:
+            words = words[i:j + 1]
+            break
     else:
-        path = folder / f"lines-{tag(data['to'])}.json"
+        return []
+    if len(olds) == 1 and abs((row["end"] - row["start"]) - (olds[0]["end"] - olds[0]["start"])) < 0.002:  # dời cả dòng
+        move = row["start"] - olds[0]["start"]
+        for word in words:
+            word[1], word[2] = round(word[1] + move, 3), round(word[2] + move, 3)
+    if words[0][1] < row["start"] - 0.5 or words[-1][2] > row["end"] + 0.5:
+        return []
+    for word in words:
+        word[1], word[2] = (min(max(t, row["start"]), row["end"]) for t in word[1:3])
+    return words
+
+
+def rewrite(ident: str, rows: list, version: str) -> None:
+    """Lưu cả bản phụ đề từ trình sửa: đổi giờ, tách, gộp, thêm, xóa, sửa chữ.
+    Bản dịch sang ngôn ngữ khác cũng được dời theo; dòng nào không còn khớp thì lần sau AI dịch bù riêng dòng đó."""
+    data, cues, shown = project(ident)
+    if version != revision(ident):
+        raise Stale("Phụ đề đã thay đổi ở nơi khác. Hãy tải lại trang rồi sửa tiếp.")
+    folder = job_dir(ident)
+    rows = _clean_rows(rows, len(cues), shown is not None)
+    uses = [0] * len(cues)
+    for row in rows:
+        for i in row["from"]:
+            uses[i] += 1
+
+    new = []
+    for row in rows:
+        olds = [cues[i] for i in row["from"]]
+        same = len(olds) == 1 and uses[row["from"][0]] == 1 and olds[0]["text"] == row["source"]
+        cue = {k: v for k, v in (olds[0] if same else {}).items() if k not in ("speaker", "checked")}
+        cue.update(start=row["start"], end=row["end"], text=row["source"], words=_words(row, olds))
+        cue.update({k: v for k, v in (("speaker", row["who"]), ("checked", row["checked"])) if v})
+        new.append(cue)
+
+    for path in folder.glob("lines-*.json"):
         saved = read_json(path)
-        for i, text in edits.items():
-            saved.setdefault("kept", {})[str(i)] = text
-            if i < len(saved["lines"]):
-                saved["lines"][i] = text
-        write_json(path, saved)
+        current = bool(data["to"]) and path.name == f"lines-{tag(data['to'])}.json"
+        old, kept = saved["lines"] + [None] * (len(cues) - len(saved["lines"])), saved.get("kept", {})
+        lines, hand = [], {}
+        for n, row in enumerate(rows):
+            ids = row["from"]
+            whole = bool(ids) and all(uses[i] == 1 for i in ids)
+            before = [kept.get(str(i), old[i]) for i in ids]
+            touched = whole and any(str(i) in kept for i in ids)
+            if current:
+                if whole and len(ids) == 1 and row["text"] == shown[ids[0]]:
+                    line = before[0]
+                else:
+                    line, touched = row["text"], True
+            else:
+                unchanged = whole and "".join(row["source"].split()) == "".join("".join(cues[i]["text"].split()) for i in ids)
+                line = " ".join(before) if whole and None not in before and (unchanged or touched) else None
+            lines.append(line)
+            if touched and line is not None:
+                hand[str(n)] = line
+        write_json(path, {**saved, "lines": lines, "kept": hand, "complete": bool(saved.get("complete")) and None not in lines})
+    if (folder / "fixed.json").exists():  # để lần chạy sau không đè bản cũ lên câu vừa sửa
+        write_json(folder / "fixed.json", [c["text"] for c in new])
+    write_json(folder / "cues.json", {**read_json(folder / "cues.json"), "cues": new})
     export(ident)
+
+
+def suggest(ident: str, rows: list, at: int, hint: str = "") -> str:
+    """AI dịch lại một dòng theo nội dung đang có trong trình sửa. Không lưu gì."""
+    data = project(ident)[0]
+    if not data["to"]:
+        raise RuntimeError("Job này không có bản dịch")
+    folder = job_dir(ident)
+    saved = read_json(folder / f"lines-{tag(data['to'])}.json")
+    cues = [{"start": float(r["start"]), "end": float(r["end"]), "text": str(r.get("source") or "")[:2000],
+             **({"speaker": str(r["who"])} if r.get("who") else {})} for r in rows]
+    if not 0 <= at < len(cues) or not cues[at]["text"].strip():
+        raise ValueError("Dòng này chưa có câu gốc để dịch")
+    context = clean_profile(load_context(folder, data["to"]).get("data"))
+    return translate.redo(cues, [str(r.get("text") or "") for r in rows], [at], data["to"], saved["style"], saved["note"],
+                          context, hint[:500])[at]
 
 
 def copy_next_to(source: Path, files: list[str]) -> list[str]:

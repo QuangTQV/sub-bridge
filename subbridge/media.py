@@ -69,6 +69,28 @@ def frame(source: Path, at: float) -> bytes:
     return done.stdout
 
 
+def still(source: Path, ass: Path, at: float) -> bytes:
+    """Khung hình JPEG tại giây `at` có vẽ phụ đề, đúng như khi gắn vào video. `ass` tính giờ từ 0."""
+    done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-ss", f"{at:.2f}",
+                           "-i", str(source.resolve()), "-frames:v", "1", "-vf", f"ass={ass.name},scale='min(960,iw)':-2",
+                           "-f", "mjpeg", "-q:v", "4", "-"], cwd=ass.parent, capture_output=True, creationflags=QUIET)
+    if not done.stdout:
+        raise RuntimeError("Không lấy được hình ở thời điểm này")
+    return done.stdout
+
+
+def proxy(source: Path, out: Path) -> Path:
+    """Bản nhẹ mà trình duyệt nào cũng phát được, chỉ để xem khi sửa."""
+    partial = out.with_name("proxy-part.mp4")
+    done = _run(["-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=-2:'min(480,ih)'", "-c:v", "libx264", "-preset",
+                 "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+                 "-movflags", "+faststart", partial])
+    if done.returncode:
+        raise RuntimeError("Không tạo được bản xem thử: " + done.stderr.strip()[-300:])
+    partial.replace(out)
+    return out
+
+
 def decode(path: Path, rate: int, effect: str = "") -> bytes:
     """Tiếng của file, dạng int16 mono."""
     done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vn",
@@ -101,10 +123,12 @@ def pitch(source: Path, out: Path, factor: float) -> Path:
     return out
 
 
-def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = None, ass: Path | None = None) -> Path:
-    """Trộn giọng đọc với tiếng gốc (tự nhỏ lại khi có giọng đọc), hoặc với nhạc nền `music` đã tách sẵn."""
+def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = None, ass: Path | None = None,
+        bed: float = 1.0) -> Path:
+    """Trộn giọng đọc với tiếng gốc (tự nhỏ lại khi có giọng đọc), hoặc với nhạc nền `music` đã tách sẵn.
+    `bed`: độ to của tiếng gốc, 1 là giữ nguyên."""
     # Nền đã tách giọng vẫn có thể sót vài câu của giọng gốc, nên cũng nhỏ lại khi có giọng đọc.
-    sound = (f"[1:a]asplit[say][key];[{'2:a' if music else '0:a:0'}]aresample=44100,apad[full];"
+    sound = (f"[1:a]asplit[say][key];[{'2:a' if music else '0:a:0'}]aresample=44100,volume={bed:.2f},apad[full];"
              f"[full][key]sidechaincompress=threshold=0.008:ratio={1.6 if music else 2.2}:attack=40:release=500[bed];")
     sound += "[bed][say]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[out]"
     inputs = ["-i", source.resolve(), "-i", voice.resolve(), *(["-i", music.resolve()] if music else [])]

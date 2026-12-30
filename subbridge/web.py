@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config, doubt, dub, fetch, pipeline, translate
+from . import config, dub, fetch, llm, pipeline, settings, subtitles
 
 log = logging.getLogger("subbridge.web")
 TOKEN = secrets.token_urlsafe(16)  # chặn trang web khác gửi lệnh hộ
@@ -19,13 +19,10 @@ MAX_UPLOAD = 8 * 1024 ** 3
 LOCK = threading.Lock()
 STATE = {"running": False, "name": "", "message": "", "error": "", "done": ""}
 
-STYLE = """<style>body{font:15px system-ui;max-width:960px;margin:auto;padding:16px;color:#1b1b1f}
-input,select,textarea{font:inherit;padding:6px;box-sizing:border-box}button{font:inherit;padding:8px 18px;cursor:pointer}
-table{width:100%;border-collapse:collapse}td{border-bottom:1px solid #ddd;padding:6px;vertical-align:top}
-td textarea{width:100%}video{width:100%;max-height:60vh;background:#000}.long textarea{border:2px solid #d9822b}.doubt{background:#fff3cd}.why{color:#8a5a00;font-size:13px}
-label{margin-right:14px;white-space:nowrap}details{margin:12px 0}td input,td textarea,details>textarea{width:100%}#state{min-height:1.4em;color:#555}</style>"""
+STATIC = Path(__file__).with_name("static")
+KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
-HOME = """<h1>SubBridge</h1>
+HOME = """<h1>SubBridge</h1><p><a href="/settings">Cài đặt</a></p>
 <form id="new">
 <p><input type="file" name="file" accept="video/*,audio/*,.mkv,.srt,.vtt"> hoặc <input name="link" type="url" placeholder="dán link video bạn được phép tải" size="34"></p>
 <p><label>Dịch sang <input name="to" list="langs" placeholder="để trống = giữ tiếng gốc" size="28"></label>
@@ -33,7 +30,7 @@ HOME = """<h1>SubBridge</h1>
 <datalist id="langs"><option value="vi"><option value="en"><option value="ja"><option value="ko"><option value="zh-CN">
 <option value="th"><option value="fr"><option value="de"><option value="es"><option value="pt-BR"><option value="ru"><option value="ar"></datalist>
 <p><label>Văn phong <select name="style"><option value="natural">Tự nhiên</option><option value="engaging">Cuốn hút</option><option value="formal">Trang trọng</option></select></label>
-<label>Kiểu chữ <select name="look"><option value="clean">Gọn</option><option value="bold">Đậm vàng</option><option value="box">Nền hộp</option><option value="karaoke">Sáng từng chữ (tiếng gốc)</option></select></label></p>
+<label>Kiểu chữ <select name="look"><option value="clean">Gọn</option><option value="bold">Đậm vàng</option><option value="box">Nền hộp</option><option value="karaoke">Sáng từng chữ (tiếng gốc)</option><option value="saved">Kiểu đã lưu</option></select></label></p>
 <p><textarea name="note" rows="2" style="width:100%" placeholder="Bối cảnh, xưng hô, tên riêng, thuật ngữ (không bắt buộc)"></textarea></p>
 <p><label><input type="checkbox" name="speakers"> Phân biệt người nói</label>
 <label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
@@ -46,87 +43,7 @@ HOME = """<h1>SubBridge</h1>
 <label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
 <label><input type="checkbox" name="burn"> Gắn vào video</label>
 <label><input type="checkbox" name="soft"> MKV bật tắt được phụ đề</label></p>
-<p><button id="go">Tạo phụ đề</button></p></form>"""
-
-SCRIPT = """<script>
-const token = "TOKEN_HERE", state = document.getElementById("state");
-let seen = false;
-async function poll() {
-  let s;
-  try { s = await (await fetch("/status")).json(); } catch (e) { setTimeout(poll, 3000); return; }
-  document.querySelectorAll("button.job").forEach(b => b.disabled = s.running);
-  const go = document.getElementById("go"); if (go) go.disabled = s.running;
-  if (s.running) { seen = true; state.textContent = s.name + ": " + s.message + "…"; setTimeout(poll, 1500); }
-  else if (s.error) state.textContent = "Lỗi: " + s.error + " (chạy lại sẽ làm tiếp từ chỗ dở)";
-  else if (seen) location.href = "/job/" + s.done;
-}
-async function send(url, body) {
-  const r = await fetch(url, {method: "POST", headers: {"X-Token": token}, body});
-  const text = decodeURIComponent(await r.text());
-  if (!r.ok) state.textContent = "Lỗi: " + text;
-  return r.ok;
-}
-const form = document.getElementById("new");
-if (form) form.onsubmit = e => {
-  e.preventDefault();
-  const f = form.file.files[0], link = f ? "" : form.link.value.trim();
-  if (!f && !link) { state.textContent = "Hãy chọn file hoặc dán link."; return; }
-  const q = new URLSearchParams({name: f ? f.name : "", link, to: form.to.value, source: form.source.value, style: form.style.value,
-    look: form.look.value, note: form.note.value, dub: form.dub.value});
-  if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
-  for (const k of ["bilingual", "fix", "burn", "review", "music", "vision", "track", "soft"]) if (form[k].checked) q.set(k, "1");
-  const x = new XMLHttpRequest();
-  x.open("POST", "/create?" + q);
-  x.setRequestHeader("X-Token", token);
-  x.upload.onprogress = p => state.textContent = "Đang tải lên " + Math.round(100 * p.loaded / p.total) + "%";
-  x.onload = () => { if (x.status === 202) { seen = true; poll(); } else state.textContent = "Lỗi: " + decodeURIComponent(x.responseText); };
-  x.onerror = () => state.textContent = "Lỗi: mất kết nối tới máy chủ";
-  x.send(f || null);
-};
-const save = document.getElementById("save");
-if (save) {
-  const changed = new Set();
-  document.querySelectorAll("textarea[data-i]").forEach(t => t.oninput = () => { changed.add(t); t.classList.add("dirty"); });
-  save.onclick = async () => {
-    const edits = {};
-    changed.forEach(t => edits[t.dataset.i] = t.value);
-    if (await send("/save/" + save.dataset.job, JSON.stringify(edits))) location.reload();
-  };
-  const video = document.querySelector("video");
-  document.querySelectorAll("[data-at]").forEach(a => a.onclick = e => { e.preventDefault(); if (video) { video.currentTime = a.dataset.at; video.play(); } });
-}
-const again = document.getElementById("again");
-if (again) {
-  const box = document.getElementById("profile");
-  box.querySelectorAll("button.add").forEach(b => b.onclick = () => {
-    const body = box.querySelector(`tbody[data-list="${b.dataset.list}"]`);
-    const row = body.querySelector("template").content.firstElementChild.cloneNode(true);
-    body.appendChild(row);
-  });
-  again.onclick = async () => {
-    if (document.querySelector("textarea[data-i].dirty")) { state.textContent = "Hãy bấm Lưu chỉnh sửa trước khi dịch lại."; return; }
-    const profile = {};
-    box.querySelectorAll("[data-key]").forEach(t => profile[t.dataset.key] = t.value);
-    box.querySelectorAll("tbody[data-list]").forEach(body => profile[body.dataset.list] =
-      [...body.querySelectorAll("tr")].map(tr => Object.fromEntries([...tr.querySelectorAll("[data-f]")].map(i => [i.dataset.f, i.value]))));
-    const body = JSON.stringify({profile, review: document.getElementById("again-review").checked});
-    if (await send("/retranslate/" + again.dataset.job, body)) { seen = true; poll(); }
-  };
-}
-const burn = document.getElementById("burn");
-if (burn) burn.onclick = async () => { if (await send("/burn/" + burn.dataset.job)) { seen = true; poll(); } };
-const soft = document.getElementById("soft");
-if (soft) soft.onclick = async () => { if (await send("/soft/" + soft.dataset.job)) { seen = true; poll(); } };
-const dub = document.getElementById("dub");
-if (dub) dub.onclick = async () => {
-  if (document.querySelector("textarea[data-i].dirty")) { state.textContent = "Hãy bấm Lưu chỉnh sửa trước khi lồng tiếng."; return; }
-  if (await send("/dub/" + dub.dataset.job + "?voice=" + document.getElementById("dub-voice").value)) { seen = true; poll(); }
-};
-const only = document.getElementById("only");
-if (only) only.onchange = () => document.querySelectorAll("tr[data-row]").forEach(r => r.hidden = only.checked && !r.matches(".doubt,.long"));
-poll();
-</script>"""
-
+<p><button id="go" class="job">Tạo phụ đề</button></p></form>"""
 
 class Progress(logging.Handler):
     def __init__(self, ident: int):
@@ -168,9 +85,22 @@ def jobs() -> list[dict]:
     return [pipeline.read_json(p) for p in sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
-def page(body: str) -> bytes:
-    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>SubBridge</title>{STYLE}{body}<p id="state"></p>{SCRIPT.replace("TOKEN_HERE", TOKEN)}').encode()
+def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
+    return ('<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta name="token" content="{TOKEN}"><title>SubBridge</title><link rel="stylesheet" href="/static/style.css">'
+            f'<body{" class=wide" if wide else ""}>{body}<p id="state" role="status"></p>'
+            + "".join(f'<script src="/static/{name}"></script>' for name in scripts)).encode()
+
+
+def embed(ident: str, data) -> str:
+    """Dữ liệu cho JavaScript. Thoát dấu < để lời thoại không đóng được thẻ script."""
+    return f'<script type="application/json" id="{ident}">{json.dumps(data, ensure_ascii=False).replace("<", chr(92) + "u003c")}</script>'
+
+
+def settings_page() -> bytes:
+    return page('<p><a href="/">← Trang chính</a></p><h1>Cài đặt</h1><p>Lưu trong file <code>.env</code> trên máy này. '
+                'Khóa đã lưu không hiện lại ở đây.</p>' + embed("data", settings.current()) + '<div id="settings"></div>'
+                '<p><button id="keep">Lưu</button> <button id="check">Thử các nguồn AI</button></p><p style="height:3em"></p>')
 
 
 def home() -> bytes:
@@ -183,7 +113,7 @@ HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai t
          "glossary": ("Thuật ngữ, tên riêng", ("Gốc", "Viết trong bản dịch"))}
 
 
-def profile_form(ident: str, profile: dict) -> str:
+def profile_form(profile: dict) -> str:
     """Bảng sửa tên, xưng hô, thuật ngữ rồi dịch lại."""
     parts = []
     for key, label in (("summary", "Nội dung, bối cảnh"), ("tone", "Giọng điệu")):
@@ -199,45 +129,84 @@ def profile_form(ident: str, profile: dict) -> str:
                      f'<button type="button" class="add" data-list="{key}">+ Thêm dòng</button>')
     return (f'<details id="profile"><summary>Tên, xưng hô và thuật ngữ (sửa rồi dịch lại)</summary>{"".join(parts)}'
             f'<p><label><input type="checkbox" id="again-review"> AI soát lại</label>'
-            f'<button class="job" id="again" data-job="{ident}">Dịch lại theo hồ sơ này</button></p>'
+            f'<button class="job" id="again">Dịch lại theo hồ sơ này</button></p>'
             "<p>Các dòng bạn đã sửa tay và lưu được giữ nguyên.</p></details>")
 
 
+TOOLS = (("play", "Phát dòng", "Phát riêng dòng đang chọn (Ctrl+Enter)"), ("start", "Bắt đầu = lúc này", "Lấy vị trí video làm giờ bắt đầu"),
+         ("end", "Kết thúc = lúc này", "Lấy vị trí video làm giờ kết thúc"),
+         ("split", "Tách", "Tách tại con trỏ trong câu; video đang dừng giữa dòng thì lấy giờ ở đó"), ("merge", "Gộp dòng sau", ""),
+         ("add", "Thêm dòng", "Thêm ở vị trí video nếu chỗ đó trống, không thì ngay sau dòng đang chọn"), ("remove", "Xóa dòng", ""),
+         ("checked", "Đã xem", "Bỏ đánh dấu đáng ngờ"), ("undo", "Hoàn tác", "Ctrl+Z khi không ở trong ô chữ"), ("redo", "Làm lại", ""))
+LOOK_NAMES = {"clean": "Gọn", "bold": "Đậm vàng", "box": "Nền hộp", "karaoke": "Sáng từng chữ (tiếng gốc)"}
+
+
+def file_links(ident: str, files: list[str]) -> str:
+    return " · ".join(f'<a href="/file/{ident}/{quote(f)}" download>{escape(f)}</a>' for f in files)
+
+
+def style_form(bilingual: bool, translated: bool) -> str:
+    def number(name, label):
+        low, high = subtitles.RANGES[name]
+        return f'<label>{label}<input type="number" name="{name}" min="{low}" max="{high}" step="any"></label>'
+
+    return ('<details><summary>Kiểu chữ khi gắn vào video</summary><form id="looks"><div class="pair">'
+            '<label>Mẫu<select name="look">' + "".join(f'<option value="{k}">{v}</option>' for k, v in LOOK_NAMES.items()) + "</select></label>"
+            '<label>Font<input name="font" list="fonts"></label>' + number("size", "Cỡ chữ (% khung hình)") + number("margin", "Cách mép (%)")
+            + '<label>Vị trí<select name="place"><option value="bottom">Dưới</option><option value="middle">Giữa</option><option value="top">Trên</option></select></label>'
+            '<label>Nền<select name="border"><option value="outline">Viền chữ</option><option value="box">Hộp</option></select></label>'
+            '<label>Màu chữ<input type="color" name="color"></label><label>Màu viền hoặc hộp<input type="color" name="edge"></label>'
+            '<label>Màu từ đang nói<input type="color" name="accent"></label>' + number("thick", "Độ dày viền hoặc hộp")
+            + '<label><input type="checkbox" name="bold"> Đậm</label><label><input type="checkbox" name="italic"> Nghiêng</label>'
+            f'<label{"" if translated else " hidden"}><input type="checkbox" name="bilingual"{" checked" if bilingual else ""}> Song ngữ (cả file SRT, VTT)</label></div>'
+            '<datalist id="fonts">' + "".join(f'<option value="{f}">' for f in ("Segoe UI", "Arial", "Tahoma", "Verdana", "Times New Roman", "Georgia", "Impact", "Comic Sans MS", "Noto Sans"))
+            + '</datalist><img id="shot" alt="Khung hình có phụ đề theo kiểu đang chọn" hidden>'
+            '<p><button type="button" id="shoot">Xem trước dòng đang chọn</button> <button type="button" id="reset">Về mẫu gốc</button> '
+            '<button type="button" id="style-save">Dùng cho video này</button> <button type="button" id="style-default">Lưu làm kiểu mặc định</button></p></form></details>')
+
+
+DUB = """<details><summary>Lồng tiếng</summary>
+<p><select id="dub-voice" aria-label="Kiểu lồng tiếng"><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option><option value="replace">Thay giọng gốc, giữ nhạc</option></select>
+<label>Tiếng gốc hoặc nhạc nền <input id="bed" type="number" min="0" max="200" value="100" style="width:5em">%</label></p>
+<table><tbody id="cast"></tbody></table>
+<p class="help">Câu bạn sửa trong bản dịch sẽ được đọc lại, câu khác dùng lại giọng đã tạo.</p>
+<p><label><input type="checkbox" id="dub-burn"> Gắn cả phụ đề vào hình</label> <button class="job" id="dub">Lồng tiếng</button></p></details>"""
+
+
 def job_page(ident: str) -> bytes:
-    data, cues, lines = pipeline.project(ident)
-    source = Path(data["source"])
-    player = ""
-    if source.exists() and source.suffix.lower() in (".mp4", ".webm", ".mov", ".m4v", ".mp3", ".m4a", ".wav", ".ogg"):
-        track = next((f for f in data["files"] if f.endswith(".vtt")), "")
-        player = (f'<video controls src="/media/{ident}"><track default kind="subtitles" '
-                  f'src="/file/{ident}/{quote(track)}"></video>')
-    links = " · ".join(f'<a href="/file/{ident}/{quote(f)}" download>{escape(f)}</a>' for f in data["files"])
-    hard = set(translate.too_long(cues, lines)) if lines else set()
-    odd = doubt.reasons(cues)
-    profile, names = "", {}
+    data, _, lines = pipeline.project(ident)
+    source, info = Path(data["source"]), data["info"]
+    here, sides = source.exists(), []
+    if here and (info["width"] or info["audio"]):
+        sides.append(f'<video controls src="/media/{ident}"></video><p><label><input type="checkbox" id="follow" checked> Cuộn theo video</label> '
+                     f'<button class="job" id="proxy"{"" if source.suffix.lower() in (".mkv", ".avi", ".wmv", ".flv", ".ts") else " hidden"}>Tạo bản xem thử</button></p>')
+    sides.append(f'<p>Tải về: <span id="files">{file_links(ident, data["files"])}</span></p>')
+    if info["width"] and here:
+        sides.append('<p><button class="job" id="burn">Gắn vào video</button> <button class="job" id="soft">MKV bật tắt được phụ đề</button></p>')
+        sides.append(style_form(data["bilingual"], lines is not None))
+    if lines is not None and info["audio"] and here:
+        sides.append(DUB)
     if data["to"]:
-        context = pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))
-        profile = profile_form(ident, context)
-        names = {label: context["people"][i]["name"] for label, i in dub.owners(context["people"]).items() if context["people"][i]["name"]}
-    rows = "".join(
-        f'<tr data-row class="{"long " if i in hard else ""}{"doubt" if i in odd else ""}"><td><a href="#" data-at="{c["start"]}">{int(c["start"] // 60):02d}:{c["start"] % 60:04.1f}</a> {escape(names.get(c.get("speaker"), c.get("speaker", "")))}'
-        + (f'<br><span class="why">{escape(odd[i])}</span>' if i in odd else "") + "</td>"
-        + (f"<td>{escape(c['text'])}</td>" if lines else "")
-        + f'<td><textarea rows="2" data-i="{i}">{escape(lines[i] if lines else c["text"])}</textarea></td></tr>'
-        for i, c in enumerate(cues))
-    burn = (f' <button class="job" id="burn" data-job="{ident}">Gắn vào video</button>'
-            f' <button class="job" id="soft" data-job="{ident}">MKV bật tắt được phụ đề</button>') if data["info"]["width"] else ""
-    if lines and data["info"]["audio"]:
-        burn += (f' <select id="dub-voice"><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option>'
-                 f'<option value="replace">Thay giọng gốc, giữ nhạc</option></select> '
-                 f'<button class="job" id="dub" data-job="{ident}">Lồng tiếng</button>')
-    note = f"<p>{len(hard)} dòng viền cam có thể khó đọc kịp.</p>" if hard else ""
-    if odd:
-        note += f"<p>{len(odd)} dòng nền vàng đáng ngờ, nên nghe lại: bấm mốc giờ để tua tới.</p>"
-    if note:
-        note += '<p><label><input type="checkbox" id="only"> Chỉ hiện dòng cần xem</label></p>'
-    return page(f'<p><a href="/">← Trang chính</a></p><h2>{escape(data["name"])}</h2>{player}<p>Tải về: {links}</p>'
-                f'<p><button class="job" id="save" data-job="{ident}">Lưu chỉnh sửa</button>{burn}</p>{profile}{note}<table>{rows}</table>')
+        sides.append(profile_form(pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))))
+    tools = "".join(f'<button type="button" id="{i}" title="{t}">{label}</button>' for i, label, t in TOOLS)
+    if lines is not None:
+        tools += ('<span><input id="hint" placeholder="yêu cầu riêng, ví dụ: ngắn hơn" aria-label="Yêu cầu khi dịch lại dòng" size="22"> '
+                  '<button type="button" id="redo_ai" title="AI dịch lại riêng dòng đang chọn">AI dịch lại dòng</button></span>')
+    tools += ('<span><input id="by" placeholder="giây" aria-label="Số giây cần dời" size="4"> <select id="shift-from" aria-label="Dời những dòng nào">'
+              '<option value="all">mọi dòng</option><option value="here">từ dòng này</option></select> <button type="button" id="shift">Dời giờ</button></span>'
+              '<button type="button" id="save" title="Ctrl+S">Lưu</button>')
+    doc = {**editor_data(ident), "look": data["look"], "custom": data.get("custom") or {},
+           "looks": {k: subtitles.design(k, None, info["width"], info["height"], config.get("FONT", "Segoe UI")) for k in subtitles.LOOKS}}
+    return page(f'<p><a href="/">← Trang chính</a></p><h2>{escape(data["name"])}</h2>{embed("doc", doc)}<div id="work"><div id="side">{"".join(sides)}</div>'
+                f'<div><div id="tools">{tools}</div><p><span id="count"></span> <label><input type="checkbox" id="only"> Chỉ hiện dòng cần xem</label></p>'
+                '<div id="rows"></div></div></div><p style="height:3em"></p>', True, ("app.js", "editor.js"))
+
+
+def editor_data(ident: str) -> dict:
+    data = pipeline.project(ident)[0]
+    people = pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))["people"] if data["to"] else []
+    names = {label: people[i]["name"] for label, i in dub.owners(people).items() if people[i]["name"]}
+    return {**pipeline.document(ident), "names": names, "files": file_links(ident, data["files"])}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -252,6 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -266,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         if wanted and int(wanted.group(1)) < size:
             start_at = int(wanted.group(1))
             end = min(end, int(wanted.group(2) or end))
-        kinds = {".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".vtt": "text/vtt; charset=utf-8",
+        kinds = {".mp4": "video/mp4", ".webm": "video/webm", ".mkv": "video/webm", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".vtt": "text/vtt; charset=utf-8",
                  ".srt": "text/plain; charset=utf-8"}
         self.send_response(206 if wanted else 200)
         self.send_header("Content-Type", kinds.get(path.suffix.lower(), "application/octet-stream"))
@@ -289,18 +259,24 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if parts == [""]:
                 return self._send(home(), "text/html; charset=utf-8")
+            if parts == ["settings"]:
+                return self._send(settings_page(), "text/html; charset=utf-8")
+            if len(parts) == 2 and parts[0] == "static" and parts[1] in ("app.js", "editor.js", "style.css"):
+                path = STATIC / parts[1]
+                return self._send(path.read_bytes(), KINDS[path.suffix])
             if parts == ["status"]:
                 return self._send(json.dumps(STATE).encode(), "application/json")
             if len(parts) == 2 and parts[0] == "job":
                 return self._send(job_page(parts[1]), "text/html; charset=utf-8")
             if len(parts) == 2 and parts[0] == "media":
-                return self._file(Path(pipeline.project(parts[1])[0]["source"]))
+                light = pipeline.job_dir(parts[1]) / "proxy.mp4"
+                return self._file(light if light.exists() else Path(pipeline.project(parts[1])[0]["source"]))
             if len(parts) == 3 and parts[0] == "file":
                 # Chỉ phục vụ file có trong danh sách kết quả của job, không nhận đường dẫn tùy ý.
                 if parts[2] in pipeline.project(parts[1])[0]["files"]:
                     return self._file(pipeline.job_dir(parts[1]) / parts[2])
         except (ValueError, RuntimeError, FileNotFoundError):
-            pass
+            pass  # không có thì trả 404 bên dưới
         except (BrokenPipeError, ConnectionError):
             return
         self.send_error(404)
@@ -324,44 +300,92 @@ class Handler(BaseHTTPRequestHandler):
         parts = url.path.strip("/").split("/")
         if parts == ["create"]:
             return self._create(url.query, length)
+        if length > 30_000_000:
+            self.close_connection = True
+            return self._reply(413, "Dữ liệu quá lớn")
         try:
-            if len(parts) == 2 and parts[0] == "save" and length < 5_000_000:
-                edits = json.loads(self.rfile.read(length) or b"{}")
+            asked = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(asked, dict):
+                raise ValueError("Dữ liệu không hợp lệ")
+            if len(parts) == 1 and parts[0] in ("settings", "check-ai"):
+                if parts[0] == "check-ai":
+                    return self._json(llm.check())
                 if STATE["running"]:
-                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
-                pipeline.edit(parts[1], {int(k): str(v) for k, v in edits.items()})
+                    return self._reply(409, "Đang xử lý video, chờ xong rồi hãy đổi cài đặt")
+                settings.save(asked)
                 return self._reply(200, "Đã lưu")
-            if len(parts) == 2 and parts[0] == "retranslate" and length < 1_000_000:
-                asked = json.loads(self.rfile.read(length) or b"{}")
-                profile, review = asked.get("profile"), bool(asked.get("review"))
-                data = pipeline.project(parts[1])[0]
-                if not data["to"] or not isinstance(profile, dict):
-                    return self._reply(400, "Job này không có bản dịch để làm lại")
-                if not claim(data["name"]):
-                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
-                start(lambda: (pipeline.retranslate(parts[1], profile, review), parts[1])[1])
-                return self._reply(202, "Đang dịch lại")
-            if len(parts) == 2 and parts[0] in ("burn", "soft"):
-                self._drain(length)
-                name = pipeline.project(parts[1])[0]["name"]
-                if not claim(name):
-                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
-                work = pipeline.burn_in if parts[0] == "burn" else pipeline.attach
-                start(lambda: (work(parts[1]), parts[1])[1])
-                return self._reply(202, "Đang gắn")
-            if len(parts) == 2 and parts[0] == "dub":
-                self._drain(length)
-                voice = parse_qs(url.query).get("voice", ["over"])[0]
-                data, _, lines = pipeline.project(parts[1])
-                if lines is None or voice not in ("over", "replace"):
-                    return self._reply(400, "Lồng tiếng cần có bản dịch")
-                if not claim(data["name"]):
-                    return self._reply(409, "Đang làm việc khác, chờ xong đã")
-                start(lambda: (pipeline.dub_in(parts[1], voice), parts[1])[1])
-                return self._reply(202, "Đang lồng tiếng")
-        except (ValueError, RuntimeError, AttributeError) as error:
-            return self._reply(400, str(error))
+            action = getattr(self, f"_do_{parts[0].replace('-', '_')}", None) if len(parts) == 2 else None
+            if action:
+                return action(parts[1], asked)
+        except pipeline.Stale as error:
+            return self._reply(409, str(error))
+        except (ValueError, RuntimeError, AttributeError, TypeError, KeyError) as error:
+            return self._reply(400, str(error) if isinstance(error, (ValueError, RuntimeError)) else "Dữ liệu không hợp lệ")
+        except Exception as error:  # dịch vụ giọng đọc, ffmpeg...
+            log.exception("Yêu cầu lỗi")
+            return self._reply(502, f"{type(error).__name__}, hãy thử lại")
         self.send_error(404)
+
+    def _json(self, data) -> None:
+        self._send(json.dumps(data, ensure_ascii=False).encode(), "application/json")
+
+    def _background(self, ident: str, work, message: str) -> None:
+        if not claim(pipeline.project(ident)[0]["name"]):
+            return self._reply(409, "Đang làm việc khác, chờ xong đã")
+        start(lambda: (work(), ident)[1])
+        self._reply(202, message)
+
+    def _do_save(self, ident: str, asked: dict) -> None:
+        if STATE["running"]:
+            return self._reply(409, "Đang làm việc khác, chờ xong đã rồi lưu")
+        with LOCK:
+            pipeline.rewrite(ident, asked.get("rows"), str(asked.get("version")))
+        self._json(editor_data(ident))
+
+    def _do_suggest(self, ident: str, asked: dict) -> None:
+        self._json({"text": pipeline.suggest(ident, asked["rows"][:40], int(asked["at"]), str(asked.get("hint") or ""))})
+
+    def _do_style(self, ident: str, asked: dict) -> None:
+        if STATE["running"]:
+            return self._reply(409, "Đang làm việc khác, chờ xong đã")
+        pipeline.restyle(ident, asked.get("look"), asked.get("custom"), bool(asked.get("bilingual")), bool(asked.get("default")))
+        self._reply(200, "Đã lưu")
+
+    def _do_preview(self, ident: str, asked: dict) -> None:
+        self._send(pipeline.preview(ident, asked.get("look"), asked.get("custom") or {}, bool(asked.get("bilingual")), float(asked.get("at") or 0),
+                                    str(asked.get("text") or "")[:1000], str(asked.get("source") or "")[:1000]), "image/jpeg")
+
+    def _do_voices(self, ident: str, asked: dict) -> None:
+        self._json(pipeline.casting(ident))
+
+    def _do_try_voice(self, ident: str, asked: dict) -> None:
+        sound = pipeline.try_voice(ident, str(asked.get("voice")), str(asked.get("text") or ""))
+        self._send(sound, "audio/wav" if sound[:4] == b"RIFF" else "audio/mpeg")
+
+    def _do_retranslate(self, ident: str, asked: dict) -> None:
+        profile, review = asked.get("profile"), bool(asked.get("review"))
+        if not pipeline.project(ident)[0]["to"] or not isinstance(profile, dict):
+            return self._reply(400, "Job này không có bản dịch để làm lại")
+        self._background(ident, lambda: pipeline.retranslate(ident, profile, review), "Đang dịch lại")
+
+    def _do_burn(self, ident: str, asked: dict) -> None:
+        self._background(ident, lambda: pipeline.burn_in(ident), "Đang gắn")
+
+    def _do_soft(self, ident: str, asked: dict) -> None:
+        self._background(ident, lambda: pipeline.attach(ident), "Đang đóng phụ đề")
+
+    def _do_proxy(self, ident: str, asked: dict) -> None:
+        self._background(ident, lambda: pipeline.make_proxy(ident), "Đang tạo bản xem thử")
+
+    def _do_dub(self, ident: str, asked: dict) -> None:
+        voice, burned = asked.get("voice"), bool(asked.get("burned"))
+        if pipeline.project(ident)[2] is None or voice not in ("over", "replace"):
+            return self._reply(400, "Lồng tiếng cần có bản dịch")
+        if STATE["running"]:
+            return self._reply(409, "Đang làm việc khác, chờ xong đã")
+        if "voices" in asked:
+            pipeline.set_voices(ident, asked["voices"], float(asked.get("bed", 1)))
+        self._background(ident, lambda: pipeline.dub_in(ident, voice, burned), "Đang lồng tiếng")
 
     def _create(self, query: str, length: int) -> None:
         options = {k: v[0] for k, v in parse_qs(query).items()}

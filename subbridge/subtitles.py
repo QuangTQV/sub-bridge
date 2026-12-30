@@ -74,20 +74,49 @@ def _escape(text: str) -> str:
     return text.replace("\\", "⧵").replace("{", "(").replace("}", ")")
 
 
-LOOKS = {  # tên: (cỡ chữ theo chiều cao, màu chữ, kiểu nền 1=viền 3=hộp)
-    "clean": (0.062, "&H00FFFFFF", 1),
-    "bold": (0.068, "&H0000E5FF", 1),
-    "box": (0.058, "&H00FFFFFF", 3),
-    "karaoke": (0.064, "&H00FFFFFF", 1),
+LOOKS = {  # khác với BASE ở những gì; size và margin tính theo % khung hình
+    "clean": {"size": 6.2},
+    "bold": {"size": 6.8, "color": "#FFE500", "bold": True},
+    "box": {"size": 5.8, "border": "box", "bold": True},
+    "karaoke": {"size": 6.4, "bold": True},
 }
+BASE = {"color": "#FFFFFF", "accent": "#FFE500", "edge": "#000000", "border": "outline", "thick": 8, "bold": False, "italic": False,
+        "place": "bottom"}
+RANGES = {"size": (2, 20), "margin": (0, 45), "thick": (0, 25)}
+CHOICES = {"border": ("outline", "box"), "place": ("bottom", "middle", "top")}
 
 
-def ass(cues, width_px: int, height_px: int, lines=None, bilingual=False, look: str = "clean", font: str = "Segoe UI") -> str:
+def design(look: str, custom: dict | None, width_px: int, height_px: int, font: str = "Segoe UI") -> dict:
+    """Kiểu chữ đầy đủ: mẫu có sẵn, đè lên bằng những gì người dùng chỉnh (giá trị sai thì bỏ qua)."""
+    tall = height_px > width_px
+    out = {**BASE, "font": font, "margin": 20 if tall else 6, **LOOKS.get(look, LOOKS["clean"])}
+    if tall:
+        out["size"] = round(out["size"] * 1.15, 2)
+    for key, value in (custom or {}).items():
+        if key in RANGES and isinstance(value, (int, float)) and RANGES[key][0] <= value <= RANGES[key][1]:
+            out[key] = value
+        elif key in CHOICES and value in CHOICES[key]:
+            out[key] = value
+        elif key in ("bold", "italic") and isinstance(value, bool):
+            out[key] = value
+        elif key in ("color", "accent", "edge") and re.fullmatch(r"#[0-9a-fA-F]{6}", str(value)):
+            out[key] = value.upper()
+        elif key == "font" and re.sub(r"[^\w .-]", "", str(value)).strip():  # dấu phẩy sẽ làm vỡ dòng Style
+            out[key] = re.sub(r"[^\w .-]", "", str(value)).strip()[:60]
+    return out
+
+
+def _color(value: str, clear: str = "00") -> str:
+    return f"&H{clear}{value[5:7]}{value[3:5]}{value[1:3]}"
+
+
+def ass(cues, width_px: int, height_px: int, lines=None, bilingual=False, look: str = "clean", font: str = "Segoe UI",
+        custom: dict | None = None) -> str:
     """Phụ đề có kiểu dáng để gắn vào video. `karaoke` tô sáng từng từ, chỉ cho phụ đề tiếng gốc."""
-    ratio, color, border = LOOKS.get(look, LOOKS["clean"])
-    short = min(width_px, height_px)
-    size = max(14, round(short * ratio * (1.15 if height_px > width_px else 1)))
-    margin = round(height_px * (0.2 if height_px > width_px else 0.06))
+    d = design(look, custom, width_px, height_px, font)
+    box = d["border"] == "box"
+    color, accent = _color(d["color"]), _color(d["accent"])
+    size = max(14, round(min(width_px, height_px) * d["size"] / 100))
     # Số đơn vị độ rộng vừa một dòng ở cỡ chữ này (chữ Latin rộng chừng nửa cỡ chữ).
     fit = max(12, min(LINE, int(width_px * 0.9 / (size * 0.52))))
     head = (
@@ -96,9 +125,10 @@ def ass(cues, width_px: int, height_px: int, lines=None, bilingual=False, look: 
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
         "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
         "MarginV, Encoding\n"
-        f"Style: Main,{font},{size},{color},{color},{'&H80000000' if border == 3 else '&H00000000'},&H80000000,"
-        f"{-1 if look != 'clean' else 0},0,0,0,100,100,0,0,{border},{max(1, round(size * 0.08))},{0 if border == 3 else 1},"
-        f"2,{round(width_px * 0.04)},{round(width_px * 0.04)},{margin},1\n\n"
+        f"Style: Main,{d['font']},{size},{color},{color},{_color(d['edge'], '80' if box else '00')},&H80000000,"
+        f"{-1 if d['bold'] else 0},{-1 if d['italic'] else 0},0,0,100,100,0,0,{3 if box else 1},{round(size * d['thick'] / 100)},"
+        f"{0 if box or not d['thick'] else 1},{ {'bottom': 2, 'middle': 5, 'top': 8}[d['place']]},"
+        f"{round(width_px * 0.04)},{round(width_px * 0.04)},{round(height_px * d['margin'] / 100)},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 
     def event(start: float, end: float, text: str) -> str:
@@ -109,7 +139,7 @@ def ass(cues, width_px: int, height_px: int, lines=None, bilingual=False, look: 
         main = lines[i] if lines else cue["text"]
         words = cue.get("words") or []
         if look == "karaoke" and not lines and words and "".join(w[0] for w in words).strip() == main:
-            out += _karaoke(cue, fit, event)
+            out += _karaoke(cue, fit, event, color, accent)
             continue
         # Dài quá hai dòng thì để libass tự xuống dòng tiếp, không cắt chữ.
         rows = wrap(main, fit)
@@ -122,7 +152,7 @@ def ass(cues, width_px: int, height_px: int, lines=None, bilingual=False, look: 
     return head + "".join(out)
 
 
-def _karaoke(cue: dict, fit: int, event) -> list[str]:
+def _karaoke(cue: dict, fit: int, event, color: str, accent: str) -> list[str]:
     words = cue["words"]
     rows = wrap(cue["text"], fit)
     used, breaks, count = 0, len(words), 0
@@ -138,7 +168,7 @@ def _karaoke(cue: dict, fit: int, event) -> list[str]:
             piece = _escape(other[0].lstrip() if k in (0, breaks) else other[0])
             if k == breaks:
                 text += "\\N"
-            text += f"{{\\c&H0000E5FF&}}{piece}{{\\c&H00FFFFFF&}}" if k == n else piece
+            text += f"{{\\c{accent}&}}{piece}{{\\c{color}&}}" if k == n else piece
         start = cue["start"] if n == 0 else word[1]
         end = words[n + 1][1] if n + 1 < len(words) else cue["end"]
         if end > start:

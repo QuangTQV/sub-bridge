@@ -37,11 +37,12 @@ Ví dụ với đoạn thoại hai ông cháu đi câu cá, cùng dùng Claude �
 - **Phân biệt người nói:** tách phụ đề khi đổi người, dùng vai trò của từng người để chọn cách xưng hô.
 - **Theo được video dài:** AI đọc lần lượt cả video, chia lô ở khoảng lặng và ghi thêm tên riêng gặp trong lúc dịch.
 - **Nhìn hình khi cần** (tùy chọn): những câu như "cái này" được dịch kèm ảnh chụp từ video.
-- **Lồng tiếng:** thuyết minh trên nền tiếng gốc, hoặc thay giọng gốc và giữ nhạc. Mỗi người nói một giọng.
+- **Lồng tiếng:** thuyết minh trên nền tiếng gốc, hoặc thay giọng gốc và giữ nhạc. Mỗi người nói một giọng, chọn được và nghe thử trước.
 - **Tìm lời bị che:** câu nói nhỏ, hoặc lời thoại nằm dưới nhạc và tiếng nổ, được dò ra và nghe lại riêng.
 - **Chỉ ra dòng đáng ngờ:** đánh dấu chỗ máy nghe không chắc hoặc có thể tự bịa, để bạn không phải soát cả phim.
 - **Dễ đọc:** ngắt dòng theo câu và theo nghĩa, hỗ trợ cả tiếng Nhật, Trung, Thái; rút gọn những dòng người xem đọc không kịp.
-- **Sửa trên trình duyệt:** xem thử cùng video và sửa từng dòng. Dòng đã sửa tay được giữ nguyên khi dịch lại.
+- **Trình sửa phụ đề trên trình duyệt:** chỉnh giờ, tách, gộp, thêm, xóa, sửa câu gốc và bản dịch, hoàn tác, xem ngay trên video, nhờ AI dịch lại riêng một dòng. Dòng đã sửa tay được giữ nguyên khi dịch lại.
+- **Kiểu chữ tùy chỉnh:** font, cỡ, màu, viền, vị trí, xem trước đúng như khi gắn vào video.
 - **Nhiều kiểu đầu ra:** SRT, VTT, song ngữ, MKV có phụ đề bật tắt được, hoặc gắn thẳng vào hình với bốn kiểu chữ.
 - **Nhiều kiểu đầu vào:** file video, âm thanh, link video, `.srt`, `.vtt`, hoặc phụ đề có sẵn bên trong file MKV, MP4.
 - **Làm tiếp khi đứt giữa chừng:** phim dài được nghe từng đoạn 10 phút và lưu lại sau mỗi đoạn.
@@ -103,11 +104,31 @@ python -m subbridge web
 ```
 
 1. Mở http://127.0.0.1:8766, chọn file (hoặc dán link) và ngôn ngữ đích. Để trống ngôn ngữ đích nếu chỉ cần phụ đề tiếng gốc.
-2. Khi xử lý xong, xem thử và sửa từng dòng.
+2. Khi xử lý xong, xem thử và sửa trong [trình sửa](#trình-sửa-phụ-đề).
 3. Nếu xưng hô hoặc tên riêng chưa đúng, mở **Tên, xưng hô và thuật ngữ**, sửa rồi bấm **Dịch lại theo hồ sơ này**.
-4. Tải phụ đề, gắn vào video hoặc bấm **Lồng tiếng**.
+4. Chỉnh **Kiểu chữ** nếu muốn gắn vào video, hoặc mở **Lồng tiếng** để chọn giọng, rồi tải kết quả.
 
 Dòng nền vàng là dòng đáng ngờ, dòng viền cam là dòng có thể đọc không kịp. Tick **Chỉ hiện dòng cần xem** để xem riêng chúng.
+
+### Trình sửa phụ đề
+
+Bấm vào một dòng để chọn, rồi dùng thanh công cụ. Mọi thay đổi chỉ có hiệu lực sau khi bấm **Lưu**.
+
+| Nút | Tác dụng |
+| --- | --- |
+| Phát dòng | Phát riêng dòng đang chọn (`Ctrl+Enter`) |
+| Bắt đầu / Kết thúc = lúc này | Lấy vị trí video đang dừng làm giờ. Cũng gõ thẳng giờ được, ví dụ `01:23.500` |
+| Tách | Tách ở con trỏ trong câu. Nếu video đang dừng giữa dòng thì lấy giờ ở đó |
+| Gộp dòng sau, Thêm dòng, Xóa dòng | Đổi số dòng. Bản dịch trống nghĩa là dòng đó không hiện gì |
+| Đã xem | Bỏ đánh dấu đáng ngờ |
+| AI dịch lại dòng | Dịch riêng dòng đó, có thể kèm yêu cầu như "ngắn hơn" |
+| Dời giờ | Dời mọi dòng, hoặc từ dòng đang chọn trở đi |
+| Hoàn tác, Làm lại | `Ctrl+Z`, `Ctrl+Y` khi không ở trong ô chữ. Lịch sử xóa sau khi lưu |
+| Lưu | `Ctrl+S` |
+
+- Nếu video đã dịch sang nhiều ngôn ngữ, bản dịch của các ngôn ngữ khác được dời theo. Dòng nào không còn khớp (bị tách, thêm hoặc sửa câu gốc) sẽ được dịch bù khi bạn chạy lại ngôn ngữ đó.
+- Trình duyệt không phát được định dạng của video (hay gặp với MKV) thì bấm **Tạo bản xem thử**. File gốc không đổi.
+- **Kiểu chữ** chỉ áp dụng khi gắn vào video. **Lưu làm kiểu mặc định** để dùng lại cho video khác với lựa chọn **Kiểu đã lưu** (`--look saved`).
 
 ### Bằng dòng lệnh
 
@@ -156,7 +177,7 @@ Kết quả nằm cạnh file gốc. Chạy lại cùng một file sẽ dùng l�
 | `--embedded` | Dùng phụ đề dạng chữ có sẵn trong file thay vì nghe; ghi thêm mã tiếng nếu có nhiều, ví dụ `--embedded eng` |
 | `--soft` | Xuất thêm MKV có phụ đề bật tắt được, không nén lại hình |
 | `--burn` | Xuất thêm video đã gắn phụ đề |
-| `--look` | Kiểu chữ khi gắn: `clean` (mặc định), `bold`, `box`, `karaoke` (sáng từng chữ, cho tiếng gốc) |
+| `--look` | Kiểu chữ khi gắn: `clean` (mặc định), `bold`, `box`, `karaoke` (sáng từng chữ, cho tiếng gốc), `saved` (kiểu đã lưu trên web) |
 
 Chỉ tải từ link những video bạn được phép tải.
 
@@ -167,7 +188,8 @@ Chỉ tải từ link những video bạn được phép tải.
 | `over` | Tiếng gốc nhỏ lại mỗi khi có giọng đọc | Nhanh |
 | `replace` | Bỏ giọng gốc, giữ nhạc và tiếng động | Thêm khoảng nửa thời lượng video trên CPU 8 luồng để tách giọng |
 
-- **Chọn giọng:** trong **Tên, xưng hô và thuật ngữ**, cột **Giọng** nhận `nam`, `nữ` hoặc tên giọng cụ thể như `vi-VN-NamMinhNeural`. Dùng cùng `--speakers` để mỗi người một giọng. Tiếng Việt hiện có hai giọng, người trùng giọng được đổi cao độ.
+- **Chọn giọng:** mở **Lồng tiếng** trên trang của video để chọn giọng, cao độ và nghe thử cho từng người. Để **Tự chọn** thì máy dựa vào cột **Giọng** (`nam`, `nữ`) trong **Tên, xưng hô và thuật ngữ**. Dùng cùng `--speakers` để mỗi người một giọng. Tiếng Việt hiện có hai giọng, người trùng giọng được đổi cao độ.
+- **Âm lượng tiếng gốc:** chỉnh từ 0 đến 200% ở cùng chỗ đó.
 - **Khớp thời gian:** câu dài được đọc nhanh hơn, tối đa 1,4 lần, rồi lấn sang khoảng nghỉ phía sau. Không khớp khẩu hình.
 - **Sửa bản dịch rồi lồng lại:** chỉ những câu thay đổi mới phải tạo giọng mới.
 - **Giới hạn của `replace`:** model tách giọng có lúc bỏ sót một câu của giọng gốc trong nền, và coi tiếng hát là giọng nói nên bài hát có lời sẽ mất lời.
@@ -178,7 +200,7 @@ Chỉ lồng tiếng nội dung bạn có quyền sử dụng, và nên ghi rõ 
 
 ## Cấu hình
 
-Mọi thiết lập nằm trong `.env`, tạo từ [.env.example](.env.example).
+Mở **Cài đặt** trên giao diện web, hoặc sửa file `.env` (tạo từ [.env.example](.env.example)). Trang Cài đặt ghi vào chính file này, có hiệu lực ngay, và có nút thử các nguồn AI. Khóa đã lưu không hiện lại trên trang. `AI_COMMAND` chỉ sửa được trong file vì nó chạy chương trình trên máy.
 
 ### Nguồn AI
 
@@ -285,6 +307,7 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | Ngắt câu dài theo nghĩa | Đã chạy thật với một câu tiếng Anh |
 | Đọc ngữ cảnh video dài nhiều phần, giọng `openai` và `piper` | Mới qua test tự động hoặc chưa thử |
 | Cả phim: nghe, người nói, dịch Anh → Việt, đóng MKV, thuyết minh | Đã chạy thật trên Tears of Steel (12 phút). Máy tách ra 21 giọng cho khoảng 6 nhân vật, AI gom lại trong hồ sơ |
+| Trình sửa, kiểu chữ, cài đặt | Đã bấm thử bằng Edge chạy ẩn trên Windows, với video 57 giây và phụ đề 2.000 dòng |
 | Tải từ link | Đã chạy thật với một link file trực tiếp và một video YouTube |
 | Phụ đề có sẵn trong file | Mới qua test tự động với MKV |
 | Nhạc có lời, video dài hàng giờ | Chưa thử |
@@ -319,7 +342,8 @@ python -m pytest -q
 | [llm.py](subbridge/llm.py) | Kết nối các nguồn AI |
 | [subtitles.py](subbridge/subtitles.py) | Đọc và ghi định dạng phụ đề |
 | [media.py](subbridge/media.py) | Xử lý âm thanh, video bằng ffmpeg |
-| [web.py](subbridge/web.py) | Giao diện trên trình duyệt |
+| [web.py](subbridge/web.py), [static/](subbridge/static) | Giao diện trên trình duyệt |
+| [settings.py](subbridge/settings.py) | Trang Cài đặt |
 
 ## Ghi nhận
 

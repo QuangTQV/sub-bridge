@@ -23,7 +23,7 @@ def main() -> None:
     make.add_argument("--bilingual", action="store_true", help="kèm cả dòng tiếng gốc")
     make.add_argument("--fix", action="store_true", help="AI soát lỗi phụ đề tiếng gốc (khi không dịch)")
     make.add_argument("--burn", action="store_true", help="xuất thêm video đã gắn phụ đề")
-    make.add_argument("--look", choices=["clean", "bold", "box", "karaoke"], default="clean", help="kiểu chữ khi gắn vào video")
+    make.add_argument("--look", choices=["clean", "bold", "box", "karaoke", "saved"], default="clean", help="kiểu chữ khi gắn vào video; saved = kiểu đã lưu trên giao diện web")
     make.add_argument("--speakers", action="store_true", help="phân biệt người nói (phim, phỏng vấn)")
     make.add_argument("--num-speakers", type=int, default=0, help="số người nói, nếu bạn biết")
     make.add_argument("--review", action="store_true", help="AI soát lại bản dịch thêm một lượt")
