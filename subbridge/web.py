@@ -115,6 +115,9 @@ def jobs() -> list[dict]:
     return [pipeline.read_json(p) for p in sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
+CHATS = {"ChatGPT": "https://chatgpt.com/", "Claude": "https://claude.ai/new", "Gemini": "https://gemini.google.com/app", "DeepSeek": "https://chat.deepseek.com/"}
+
+
 def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
     other = "vi" if i18n.language() == "en" else "en"
     return (f'<!doctype html><html lang="{i18n.language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -122,8 +125,9 @@ def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
             f'<body{" class=wide" if wide else ""}><p id="language"><button type="button" lang="{other}" value="{other}">{"English" if other == "en" else "Tiếng Việt"}</button></p>'
             f'{body}<p id="state" role="status"></p><button type="button" id="stop" hidden>{tr("Dừng")}</button>'
             + fill('<section id="paste" hidden><h2>[[Dán tay vào ứng dụng AI]]</h2><p>[[1. Chép lời nhắc rồi dán vào ChatGPT, Claude, Gemini, Copilot hoặc ứng dụng AI bất kỳ. 2. Chép trọn câu trả lời và dán vào ô dưới.]]</p>'
-                   '<p><button type="button" id="copy">[[Chép lời nhắc]]</button> <span class="help" id="round"></span></p><textarea id="prompt" rows="4" readonly aria-label="[[Lời nhắc]]"></textarea>'
-                   '<textarea id="reply" rows="6" placeholder="[[Dán câu trả lời vào đây]]" aria-label="[[Câu trả lời của AI]]"></textarea><p><button type="button" id="send">[[Gửi câu trả lời]]</button></p></section>')
+                   '<p><button type="button" id="copy">[[Chép lời nhắc]]</button> <span class="help" id="round"></span></p><p id="chats">[[Chép và mở:]] ' + " ".join(
+                       f'<button type="button" value="{url}">{name}</button>' for name, url in CHATS.items()) + '</p><textarea id="prompt" rows="4" readonly aria-label="[[Lời nhắc]]"></textarea>'
+                   '<textarea id="reply" rows="6" placeholder="[[Dán câu trả lời vào đây]]" aria-label="[[Câu trả lời của AI]]"></textarea><p><button type="button" id="paste-send">[[Dán và gửi]]</button> <button type="button" id="send">[[Gửi câu trả lời]]</button></p></section>')
             + f'{embed("words", EN if other == "vi" else {})}'
             + "".join(f'<script src="/static/{name}"></script>' for name in scripts)).encode()
 

@@ -302,7 +302,7 @@ Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -
 
 #### Ứng dụng AI bất kỳ, bằng cách dán tay
 
-Đặt `LLM_CHAIN=chat` rồi tạo phụ đề trên trang web. Khi cần AI, một khung hiện lời nhắc: chép sang ứng dụng AI của bạn, rồi dán trọn câu trả lời về. SubBridge kiểm tra định dạng trước khi nhận. Video ngắn cần khoảng hai lượt, mỗi 100 dòng tiếp theo thêm một lượt. Để đỡ phải dán, chế độ này bỏ bước AI thêm dấu câu và rút gọn dòng dài. Không dùng được cho phụ đề trực tiếp, tra từ và dòng lệnh. Cũng có thể đặt `chat` ở cuối để dự phòng khi mọi nguồn khác lỗi.
+Đặt `LLM_CHAIN=chat` rồi tạo phụ đề trên trang web. Khi cần AI, một khung hiện lời nhắc: bấm **ChatGPT**, **Claude**, **Gemini** hoặc **DeepSeek** để vừa chép vừa mở trang đó (hoặc chép sang ứng dụng khác), dán và gửi ở đó, chép trọn câu trả lời, rồi bấm **Dán và gửi**. SubBridge kiểm tra định dạng trước khi nhận. Video ngắn cần khoảng hai lượt, mỗi 100 dòng tiếp theo thêm một lượt. Để đỡ phải dán, chế độ này bỏ bước AI thêm dấu câu và rút gọn dòng dài. Không dùng được cho phụ đề trực tiếp, tra từ và dòng lệnh. Cũng có thể đặt `chat` ở cuối để dự phòng khi mọi nguồn khác lỗi.
 
 ### Thiết lập khác
 

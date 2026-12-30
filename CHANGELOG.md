@@ -1,11 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-- **Any AI app by copy and paste:** choose `chat`, copy the prompt into any AI app and paste the answer back.
+Translate with almost any AI, including free chat websites.
+
+- **Any AI app by copy and paste:** choose `chat`, copy the prompt into any AI app and paste the answer back. One button copies the prompt and opens ChatGPT, Claude, Gemini or DeepSeek; another pastes and sends the answer.
 - **More signed-in tools without an API key:** Gemini CLI, GitHub Copilot CLI, Qwen Code and OpenCode, all with their tools turned off.
 - **More API services:** 17 new ones, plus `custom` for any other OpenAI-style API.
 - **Find available AI** in Settings lists what is ready on your machine. The provider test now shows why a tool failed, for example when its quota is used up.
+
+### Install or update
+
+Install [Python 3.11 or later](https://www.python.org/downloads/), download `SubBridge-1.1.0.zip` below, extract it to a permanent folder and double-click `SubBridge.cmd`. To update, stop SubBridge first, then copy `.env` and the `data` folder from your old folder into the new one. Reload the browser extension from the new `extension` folder.
+
+### Known limitations
+
+- Gemini CLI, Copilot CLI, Qwen Code and OpenCode were tested against a fake AI server, not with real accounts. The API services were not used for real translations.
+- Copy and paste was tested with scripted answers, not on the real chat websites. It is not available for live subtitles, word lookup or the command line.
+- Tested on Windows only.
 
 ## 1.0.0
 

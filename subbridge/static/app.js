@@ -36,9 +36,20 @@ async function showPrompt(id) {
   asking = id; $("paste").hidden = !id;
   if (id) $("paste").scrollIntoView({block: "nearest"});
 }
-$("copy").onclick = async () => {
+async function copyPrompt() {
   try { await navigator.clipboard.writeText($("prompt").value); } catch (e) { $("prompt").select(); document.execCommand("copy"); }
   $("copy").textContent = tr("Đã chép ✓"); setTimeout(() => { $("copy").textContent = tr("Chép lời nhắc"); }, 2000); $("reply").focus();
+}
+$("copy").onclick = copyPrompt;
+$("chats").onclick = async e => { if (e.target.value) { await copyPrompt(); window.open(e.target.value, "_blank", "noopener"); } };
+$("paste-send").onclick = async () => {
+  let text;
+  try { text = await navigator.clipboard.readText(); }
+  catch (e) { say("Trình duyệt chưa cho đọc bộ nhớ tạm. Hãy bấm Ctrl+V vào ô trả lời rồi bấm Gửi câu trả lời."); $("reply").focus(); return; }
+  const plain = t => t.replace(/\s+/g, " ").trim();
+  if (plain(text) === plain($("prompt").value)) { say("Bộ nhớ tạm vẫn là lời nhắc. Hãy chép câu trả lời của AI trước."); return; }
+  $("reply").value = text;
+  await $("send").onclick();
 };
 $("send").onclick = async () => {
   $("send").disabled = true;

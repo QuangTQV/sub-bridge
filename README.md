@@ -303,7 +303,7 @@ For assistants such as Antigravity CLI or Grok, set for example `AI_COMMAND=agy 
 
 #### Any AI app, by copy and paste
 
-Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is needed, a panel shows the prompt: copy it, paste it into your AI app, then paste the whole answer back. SubBridge checks the format before accepting it. A short video takes about two rounds, plus one for every 100 further lines. To keep the number of rounds low, this mode skips AI punctuation and the shortening of long lines. It is not available for live subtitles, word lookup or the command line. You can also put `chat` last, as a fallback when every other provider fails.
+Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is needed, a panel shows the prompt: press **ChatGPT**, **Claude**, **Gemini** or **DeepSeek** to copy it and open that site (or copy it for any other app), paste and send it there, copy the whole answer, then press **Dán và gửi** (*Paste and send*). SubBridge checks the format before accepting it. A short video takes about two rounds, plus one for every 100 further lines. To keep the number of rounds low, this mode skips AI punctuation and the shortening of long lines. It is not available for live subtitles, word lookup or the command line. You can also put `chat` last, as a fallback when every other provider fails.
 
 ### Other settings
 
