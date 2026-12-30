@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from . import llm
+from .i18n import language
 from .segment import ENDS, LINE, SOFT, SPEED, crowded, width
 
 log = logging.getLogger("subbridge.translate")
@@ -66,7 +67,9 @@ def analyze(cues: list[dict], target: str, note: str = "") -> dict:
               '"people": [{"name": "...", "label": "nhãn S1, S2 nếu có; một người bị tách thành nhiều nhãn thì ghi đủ, nhãn không chắc ghi sau dấu chấm phẩy", "role": "vai trò, tuổi, quan hệ", '
               '"address": "cách người này xưng và gọi từng người khác trong bản dịch", "voice": "nam, nữ, hoặc để trống nếu không rõ"}], '
               '"glossary": [{"source": "thuật ngữ hoặc tên riêng", "target": "cách viết thống nhất trong bản dịch"}]}\n'
-              + SPEAKER_RULE)
+              + SPEAKER_RULE
+              + ("\nNgười dùng đọc tiếng Anh: viết summary, tone, role, address và tên gọi tạm của người chưa rõ tên bằng tiếng Anh; "
+                 "voice ghi male hoặc female." if language() == "en" else ""))
     profile: dict = {}
     for n, part in enumerate(parts, 1):
         user = f"Ghi chú của người dùng: {note or 'không có'}\n\n"

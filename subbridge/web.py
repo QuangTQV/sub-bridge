@@ -11,7 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import config, dub, fetch, llm, pipeline, settings, subtitles
+from . import config, dub, fetch, i18n, llm, pipeline, settings, subtitles
+from .i18n import fill, tr
+from .words import EN
 
 log = logging.getLogger("subbridge.web")
 TOKEN = secrets.token_urlsafe(16)  # chặn trang web khác gửi lệnh hộ
@@ -22,28 +24,28 @@ STATE = {"running": False, "name": "", "message": "", "error": "", "done": ""}
 STATIC = Path(__file__).with_name("static")
 KINDS = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
-HOME = """<h1>SubBridge</h1><p><a href="/settings">Cài đặt</a></p>
+HOME = """<h1>SubBridge</h1><p><a href="/settings">[[Cài đặt]]</a></p>
 <form id="new">
-<p><input type="file" name="file" accept="video/*,audio/*,.mkv,.srt,.vtt"> hoặc <input name="link" type="url" placeholder="dán link video bạn được phép tải" size="34"></p>
-<p><label>Dịch sang <input name="to" list="langs" placeholder="để trống = giữ tiếng gốc" size="28"></label>
-<label>Tiếng gốc <input name="source" placeholder="tự nhận" size="8"></label></p>
+<p><input type="file" name="file" accept="video/*,audio/*,.mkv,.srt,.vtt"> [[hoặc]] <input name="link" type="url" placeholder="[[dán link video bạn được phép tải]]" size="34"></p>
+<p><label>[[Dịch sang]] <input name="to" list="langs" placeholder="[[để trống = giữ tiếng gốc]]" size="28"></label>
+<label>[[Tiếng gốc]] <input name="source" placeholder="[[tự nhận]]" size="8"></label></p>
 <datalist id="langs"><option value="vi"><option value="en"><option value="ja"><option value="ko"><option value="zh-CN">
 <option value="th"><option value="fr"><option value="de"><option value="es"><option value="pt-BR"><option value="ru"><option value="ar"></datalist>
-<p><label>Văn phong <select name="style"><option value="natural">Tự nhiên</option><option value="engaging">Cuốn hút</option><option value="formal">Trang trọng</option></select></label>
-<label>Kiểu chữ <select name="look"><option value="clean">Gọn</option><option value="bold">Đậm vàng</option><option value="box">Nền hộp</option><option value="karaoke">Sáng từng chữ (tiếng gốc)</option><option value="saved">Kiểu đã lưu</option></select></label></p>
-<p><textarea name="note" rows="2" style="width:100%" placeholder="Bối cảnh, xưng hô, tên riêng, thuật ngữ (không bắt buộc)"></textarea></p>
-<p><label><input type="checkbox" name="speakers"> Phân biệt người nói</label>
-<label>Số người <input name="people" type="number" min="1" max="20" placeholder="tự đoán" size="6"></label>
-<label><input type="checkbox" name="review"> AI soát lại bản dịch</label></p>
-<p><label><input type="checkbox" name="track"> Dùng phụ đề có sẵn trong file nếu có (nhanh hơn, không nghe lại)</label></p>
-<p><label><input type="checkbox" name="music"> Nhạc to, tách giọng trước khi nghe (chậm hơn, chỉ bật khi thấy mất chữ)</label></p>
-<p><label><input type="checkbox" name="vision"> Cho AI xem hình những câu khó hiểu (gửi vài ảnh chụp từ video tới nguồn AI)</label></p>
-<p><label>Lồng tiếng <select name="dub"><option value="">Không</option><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option><option value="replace">Thay giọng gốc, giữ nhạc (chậm hơn)</option></select></label></p>
-<p><label><input type="checkbox" name="bilingual"> Song ngữ</label>
-<label><input type="checkbox" name="fix"> Soát lỗi tiếng gốc</label>
-<label><input type="checkbox" name="burn"> Gắn vào video</label>
-<label><input type="checkbox" name="soft"> MKV bật tắt được phụ đề</label></p>
-<p><button id="go" class="job">Tạo phụ đề</button></p></form>"""
+<p><label>[[Văn phong]] <select name="style"><option value="natural">[[Tự nhiên]]</option><option value="engaging">[[Cuốn hút]]</option><option value="formal">[[Trang trọng]]</option></select></label>
+<label>[[Kiểu chữ]] <select name="look"><option value="clean">[[Gọn]]</option><option value="bold">[[Đậm vàng]]</option><option value="box">[[Nền hộp]]</option><option value="karaoke">[[Sáng từng chữ (tiếng gốc)]]</option><option value="saved">[[Kiểu đã lưu]]</option></select></label></p>
+<p><textarea name="note" rows="2" style="width:100%" placeholder="[[Bối cảnh, xưng hô, tên riêng, thuật ngữ (không bắt buộc)]]"></textarea></p>
+<p><label><input type="checkbox" name="speakers"> [[Phân biệt người nói]]</label>
+<label>[[Số người]] <input name="people" type="number" min="1" max="20" placeholder="[[tự đoán]]" size="6"></label>
+<label><input type="checkbox" name="review"> [[AI soát lại bản dịch]]</label></p>
+<p><label><input type="checkbox" name="track"> [[Dùng phụ đề có sẵn trong file nếu có (nhanh hơn, không nghe lại)]]</label></p>
+<p><label><input type="checkbox" name="music"> [[Nhạc to, tách giọng trước khi nghe (chậm hơn, chỉ bật khi thấy mất chữ)]]</label></p>
+<p><label><input type="checkbox" name="vision"> [[Cho AI xem hình những câu khó hiểu (gửi vài ảnh chụp từ video tới nguồn AI)]]</label></p>
+<p><label>[[Lồng tiếng]] <select name="dub"><option value="">[[Không]]</option><option value="over">[[Thuyết minh, tiếng gốc nhỏ lại]]</option><option value="replace">[[Thay giọng gốc, giữ nhạc (chậm hơn)]]</option></select></label></p>
+<p><label><input type="checkbox" name="bilingual"> [[Song ngữ]]</label>
+<label><input type="checkbox" name="fix"> [[Soát lỗi tiếng gốc]]</label>
+<label><input type="checkbox" name="burn"> [[Gắn vào video]]</label>
+<label><input type="checkbox" name="soft"> [[MKV bật tắt được phụ đề]]</label></p>
+<p><button id="go" class="job">[[Tạo phụ đề]]</button></p></form>"""
 
 class Progress(logging.Handler):
     def __init__(self, ident: int):
@@ -86,9 +88,11 @@ def jobs() -> list[dict]:
 
 
 def page(body: str, wide: bool = False, scripts: tuple = ("app.js",)) -> bytes:
-    return ('<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    other = "vi" if i18n.language() == "en" else "en"
+    return (f'<!doctype html><html lang="{i18n.language()}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="token" content="{TOKEN}"><title>SubBridge</title><link rel="stylesheet" href="/static/style.css">'
-            f'<body{" class=wide" if wide else ""}>{body}<p id="state" role="status"></p>'
+            f'<body{" class=wide" if wide else ""}><p id="language"><button type="button" lang="{other}" value="{other}">{"English" if other == "en" else "Tiếng Việt"}</button></p>'
+            f'{body}<p id="state" role="status"></p>{embed("words", EN if other == "vi" else {})}'
             + "".join(f'<script src="/static/{name}"></script>' for name in scripts)).encode()
 
 
@@ -98,15 +102,15 @@ def embed(ident: str, data) -> str:
 
 
 def settings_page() -> bytes:
-    return page('<p><a href="/">← Trang chính</a></p><h1>Cài đặt</h1><p>Lưu trong file <code>.env</code> trên máy này. '
-                'Khóa đã lưu không hiện lại ở đây.</p>' + embed("data", settings.current()) + '<div id="settings"></div>'
-                '<p><button id="keep">Lưu</button> <button id="check">Thử các nguồn AI</button></p><p style="height:3em"></p>')
+    return page(fill('<p><a href="/">[[← Trang chính]]</a></p><h1>[[Cài đặt]]</h1><p>[[Lưu trong file <code>.env</code> trên máy này. '
+                     'Khóa đã lưu không hiện lại ở đây.]]</p>') + embed("data", settings.current()) + '<div id="settings"></div>'
+                + fill('<p><button id="keep">[[Lưu]]</button> <button id="check">[[Thử các nguồn AI]]</button></p><p style="height:3em"></p>'))
 
 
 def home() -> bytes:
-    items = "".join(f'<li><a href="/job/{j["id"]}">{escape(j["name"])}</a> · {escape(j["language"])} → {escape(j["to"] or "giữ nguyên")}</li>'
+    items = "".join(f'<li><a href="/job/{j["id"]}">{escape(j["name"])}</a> · {escape(j["language"])} → {escape(j["to"] or tr("giữ nguyên"))}</li>'
                     for j in jobs())
-    return page(HOME + (f"<h2>Đã làm</h2><ul>{items}</ul>" if items else ""))
+    return page(fill(HOME) + (f"<h2>{tr('Đã làm')}</h2><ul>{items}</ul>" if items else ""))
 
 
 HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai trò, quan hệ", "Xưng và gọi", "Giọng (nam, nữ)")),
@@ -116,7 +120,7 @@ HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai t
 def profile_form(profile: dict) -> str:
     """Bảng sửa tên, xưng hô, thuật ngữ rồi dịch lại."""
     parts = []
-    for key, label in (("summary", "Nội dung, bối cảnh"), ("tone", "Giọng điệu")):
+    for key, label in (("summary", tr("Nội dung, bối cảnh")), ("tone", tr("Giọng điệu"))):
         parts.append(f'<p>{label}</p><textarea rows="2" data-key="{key}">{escape(profile[key])}</textarea>')
     for key, fields in pipeline.PROFILE_FIELDS.items():
         title, heads = HEADS[key]
@@ -124,13 +128,13 @@ def profile_form(profile: dict) -> str:
         def row(values, fields=fields):
             return "<tr>" + "".join(f'<td><input data-f="{f}" value="{escape(values.get(f, ""))}"></td>' for f in fields) + "</tr>"
 
-        parts.append(f'<p>{title}</p><table><thead><tr>{"".join(f"<td>{h}</td>" for h in heads)}</tr></thead>'
+        parts.append(f'<p>{tr(title)}</p><table><thead><tr>{"".join(f"<td>{tr(h)}</td>" for h in heads)}</tr></thead>'
                      f'<tbody data-list="{key}"><template>{row({})}</template>{"".join(map(row, profile[key]))}</tbody></table>'
-                     f'<button type="button" class="add" data-list="{key}">+ Thêm dòng</button>')
-    return (f'<details id="profile"><summary>Tên, xưng hô và thuật ngữ (sửa rồi dịch lại)</summary>{"".join(parts)}'
-            f'<p><label><input type="checkbox" id="again-review"> AI soát lại</label>'
-            f'<button class="job" id="again">Dịch lại theo hồ sơ này</button></p>'
-            "<p>Các dòng bạn đã sửa tay và lưu được giữ nguyên.</p></details>")
+                     f'<button type="button" class="add" data-list="{key}">{tr("+ Thêm dòng")}</button>')
+    return (f'<details id="profile"><summary>{tr("Tên, xưng hô và thuật ngữ (sửa rồi dịch lại)")}</summary>{"".join(parts)}'
+            f'<p><label><input type="checkbox" id="again-review"> {tr("AI soát lại")}</label>'
+            f'<button class="job" id="again">{tr("Dịch lại theo hồ sơ này")}</button></p>'
+            f'<p>{tr("Các dòng bạn đã sửa tay và lưu được giữ nguyên.")}</p></details>')
 
 
 TOOLS = (("play", "Phát dòng", "Phát riêng dòng đang chọn (Ctrl+Enter)"), ("start", "Bắt đầu = lúc này", "Lấy vị trí video làm giờ bắt đầu"),
@@ -148,29 +152,29 @@ def file_links(ident: str, files: list[str]) -> str:
 def style_form(bilingual: bool, translated: bool) -> str:
     def number(name, label):
         low, high = subtitles.RANGES[name]
-        return f'<label>{label}<input type="number" name="{name}" min="{low}" max="{high}" step="any"></label>'
+        return f'<label>{tr(label)}<input type="number" name="{name}" min="{low}" max="{high}" step="any"></label>'
 
-    return ('<details><summary>Kiểu chữ khi gắn vào video</summary><form id="looks"><div class="pair">'
-            '<label>Mẫu<select name="look">' + "".join(f'<option value="{k}">{v}</option>' for k, v in LOOK_NAMES.items()) + "</select></label>"
+    return fill('<details><summary>[[Kiểu chữ khi gắn vào video]]</summary><form id="looks"><div class="pair">'
+            '<label>[[Mẫu]]<select name="look">' + "".join(f'<option value="{k}">[[{v}]]</option>' for k, v in LOOK_NAMES.items()) + "</select></label>"
             '<label>Font<input name="font" list="fonts"></label>' + number("size", "Cỡ chữ (% khung hình)") + number("margin", "Cách mép (%)")
-            + '<label>Vị trí<select name="place"><option value="bottom">Dưới</option><option value="middle">Giữa</option><option value="top">Trên</option></select></label>'
-            '<label>Nền<select name="border"><option value="outline">Viền chữ</option><option value="box">Hộp</option></select></label>'
-            '<label>Màu chữ<input type="color" name="color"></label><label>Màu viền hoặc hộp<input type="color" name="edge"></label>'
-            '<label>Màu từ đang nói<input type="color" name="accent"></label>' + number("thick", "Độ dày viền hoặc hộp")
-            + '<label><input type="checkbox" name="bold"> Đậm</label><label><input type="checkbox" name="italic"> Nghiêng</label>'
-            f'<label{"" if translated else " hidden"}><input type="checkbox" name="bilingual"{" checked" if bilingual else ""}> Song ngữ (cả file SRT, VTT)</label></div>'
+            + '<label>[[Vị trí]]<select name="place"><option value="bottom">[[Dưới]]</option><option value="middle">[[Giữa]]</option><option value="top">[[Trên]]</option></select></label>'
+            '<label>[[Nền]]<select name="border"><option value="outline">[[Viền chữ]]</option><option value="box">[[Hộp]]</option></select></label>'
+            '<label>[[Màu chữ]]<input type="color" name="color"></label><label>[[Màu viền hoặc hộp]]<input type="color" name="edge"></label>'
+            '<label>[[Màu từ đang nói]]<input type="color" name="accent"></label>' + number("thick", "Độ dày viền hoặc hộp")
+            + '<label><input type="checkbox" name="bold"> [[Đậm]]</label><label><input type="checkbox" name="italic"> [[Nghiêng]]</label>'
+            f'<label{"" if translated else " hidden"}><input type="checkbox" name="bilingual"{" checked" if bilingual else ""}> [[Song ngữ (cả file SRT, VTT)]]</label></div>'
             '<datalist id="fonts">' + "".join(f'<option value="{f}">' for f in ("Segoe UI", "Arial", "Tahoma", "Verdana", "Times New Roman", "Georgia", "Impact", "Comic Sans MS", "Noto Sans"))
-            + '</datalist><img id="shot" alt="Khung hình có phụ đề theo kiểu đang chọn" hidden>'
-            '<p><button type="button" id="shoot">Xem trước dòng đang chọn</button> <button type="button" id="reset">Về mẫu gốc</button> '
-            '<button type="button" id="style-save">Dùng cho video này</button> <button type="button" id="style-default">Lưu làm kiểu mặc định</button></p></form></details>')
+            + '</datalist><img id="shot" alt="[[Khung hình có phụ đề theo kiểu đang chọn]]" hidden>'
+            '<p><button type="button" id="shoot">[[Xem trước dòng đang chọn]]</button> <button type="button" id="reset">[[Về mẫu gốc]]</button> '
+            '<button type="button" id="style-save">[[Dùng cho video này]]</button> <button type="button" id="style-default">[[Lưu làm kiểu mặc định]]</button></p></form></details>')
 
 
-DUB = """<details><summary>Lồng tiếng</summary>
-<p><select id="dub-voice" aria-label="Kiểu lồng tiếng"><option value="over">Thuyết minh, tiếng gốc nhỏ lại</option><option value="replace">Thay giọng gốc, giữ nhạc</option></select>
-<label>Tiếng gốc hoặc nhạc nền <input id="bed" type="number" min="0" max="200" value="100" style="width:5em">%</label></p>
+DUB = """<details><summary>[[Lồng tiếng]]</summary>
+<p><select id="dub-voice" aria-label="[[Kiểu lồng tiếng]]"><option value="over">[[Thuyết minh, tiếng gốc nhỏ lại]]</option><option value="replace">[[Thay giọng gốc, giữ nhạc]]</option></select>
+<label>[[Tiếng gốc hoặc nhạc nền]] <input id="bed" type="number" min="0" max="200" value="100" style="width:5em">%</label></p>
 <table><tbody id="cast"></tbody></table>
-<p class="help">Câu bạn sửa trong bản dịch sẽ được đọc lại, câu khác dùng lại giọng đã tạo.</p>
-<p><label><input type="checkbox" id="dub-burn"> Gắn cả phụ đề vào hình</label> <button class="job" id="dub">Lồng tiếng</button></p></details>"""
+<p class="help">[[Câu bạn sửa trong bản dịch sẽ được đọc lại, câu khác dùng lại giọng đã tạo.]]</p>
+<p><label><input type="checkbox" id="dub-burn"> [[Gắn cả phụ đề vào hình]]</label> <button class="job" id="dub">[[Lồng tiếng]]</button></p></details>"""
 
 
 def job_page(ident: str) -> bytes:
@@ -178,27 +182,27 @@ def job_page(ident: str) -> bytes:
     source, info = Path(data["source"]), data["info"]
     here, sides = source.exists(), []
     if here and (info["width"] or info["audio"]):
-        sides.append(f'<video controls src="/media/{ident}"></video><p><label><input type="checkbox" id="follow" checked> Cuộn theo video</label> '
-                     f'<button class="job" id="proxy"{"" if source.suffix.lower() in (".mkv", ".avi", ".wmv", ".flv", ".ts") else " hidden"}>Tạo bản xem thử</button></p>')
-    sides.append(f'<p>Tải về: <span id="files">{file_links(ident, data["files"])}</span></p>')
+        sides.append(f'<video controls src="/media/{ident}"></video><p><label><input type="checkbox" id="follow" checked> {tr("Cuộn theo video")}</label> '
+                     f'<button class="job" id="proxy"{"" if source.suffix.lower() in (".mkv", ".avi", ".wmv", ".flv", ".ts") else " hidden"}>{tr("Tạo bản xem thử")}</button></p>')
+    sides.append(f'<p>{tr("Tải về:")} <span id="files">{file_links(ident, data["files"])}</span></p>')
     if info["width"] and here:
-        sides.append('<p><button class="job" id="burn">Gắn vào video</button> <button class="job" id="soft">MKV bật tắt được phụ đề</button></p>')
+        sides.append(fill('<p><button class="job" id="burn">[[Gắn vào video]]</button> <button class="job" id="soft">[[MKV bật tắt được phụ đề]]</button></p>'))
         sides.append(style_form(data["bilingual"], lines is not None))
     if lines is not None and info["audio"] and here:
-        sides.append(DUB)
+        sides.append(fill(DUB))
     if data["to"]:
         sides.append(profile_form(pipeline.clean_profile(pipeline.load_context(pipeline.job_dir(ident), data["to"]).get("data"))))
-    tools = "".join(f'<button type="button" id="{i}" title="{t}">{label}</button>' for i, label, t in TOOLS)
+    tools = "".join(f'<button type="button" id="{i}" title="{tr(t)}">{tr(label)}</button>' for i, label, t in TOOLS)
     if lines is not None:
-        tools += ('<span><input id="hint" placeholder="yêu cầu riêng, ví dụ: ngắn hơn" aria-label="Yêu cầu khi dịch lại dòng" size="22"> '
-                  '<button type="button" id="redo_ai" title="AI dịch lại riêng dòng đang chọn">AI dịch lại dòng</button></span>')
-    tools += ('<span><input id="by" placeholder="giây" aria-label="Số giây cần dời" size="4"> <select id="shift-from" aria-label="Dời những dòng nào">'
-              '<option value="all">mọi dòng</option><option value="here">từ dòng này</option></select> <button type="button" id="shift">Dời giờ</button></span>'
-              '<button type="button" id="save" title="Ctrl+S">Lưu</button>')
+        tools += fill('<span><input id="hint" placeholder="[[yêu cầu riêng, ví dụ: ngắn hơn]]" aria-label="[[Yêu cầu khi dịch lại dòng]]" size="22"> '
+                      '<button type="button" id="redo_ai" title="[[AI dịch lại riêng dòng đang chọn]]">[[AI dịch lại dòng]]</button></span>')
+    tools += fill('<span><input id="by" placeholder="[[giây]]" aria-label="[[Số giây cần dời]]" size="4"> <select id="shift-from" aria-label="[[Dời những dòng nào]]">'
+                  '<option value="all">[[mọi dòng]]</option><option value="here">[[từ dòng này]]</option></select> <button type="button" id="shift">[[Dời giờ]]</button></span>'
+                  '<button type="button" id="save" title="Ctrl+S">[[Lưu]]</button>')
     doc = {**editor_data(ident), "look": data["look"], "custom": data.get("custom") or {},
            "looks": {k: subtitles.design(k, None, info["width"], info["height"], config.get("FONT", "Segoe UI")) for k in subtitles.LOOKS}}
-    return page(f'<p><a href="/">← Trang chính</a></p><h2>{escape(data["name"])}</h2>{embed("doc", doc)}<div id="work"><div id="side">{"".join(sides)}</div>'
-                f'<div><div id="tools">{tools}</div><p><span id="count"></span> <label><input type="checkbox" id="only"> Chỉ hiện dòng cần xem</label></p>'
+    return page(f'<p><a href="/">{tr("← Trang chính")}</a></p><h2>{escape(data["name"])}</h2>{embed("doc", doc)}<div id="work"><div id="side">{"".join(sides)}</div>'
+                f'<div><div id="tools">{tools}</div><p><span id="count"></span> <label><input type="checkbox" id="only"> {tr("Chỉ hiện dòng cần xem")}</label></p>'
                 '<div id="rows"></div></div></div><p style="height:3em"></p>', True, ("app.js", "editor.js"))
 
 
@@ -226,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _reply(self, code: int, text: str) -> None:
-        self._send(quote(text).encode(), "text/plain", code)
+        self._send(quote(tr(text)).encode(), "text/plain", code)
 
     def _file(self, path: Path) -> None:
         """Hỗ trợ Range để trình duyệt tua được video."""
@@ -257,6 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         parts = unquote(urlsplit(self.path).path).strip("/").split("/")
         try:
+            i18n.guess(self.headers.get("Accept-Language", ""))
             if parts == [""]:
                 return self._send(home(), "text/html; charset=utf-8")
             if parts == ["settings"]:
@@ -265,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                 path = STATIC / parts[1]
                 return self._send(path.read_bytes(), KINDS[path.suffix])
             if parts == ["status"]:
-                return self._send(json.dumps(STATE).encode(), "application/json")
+                return self._send(json.dumps({**STATE, "message": tr(STATE["message"]), "error": tr(STATE["error"])}).encode(), "application/json")
             if len(parts) == 2 and parts[0] == "job":
                 return self._send(job_page(parts[1]), "text/html; charset=utf-8")
             if len(parts) == 2 and parts[0] == "media":
@@ -307,9 +312,14 @@ class Handler(BaseHTTPRequestHandler):
             asked = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(asked, dict):
                 raise ValueError("Dữ liệu không hợp lệ")
+            if parts == ["language"]:  # đổi được cả khi đang xử lý video
+                if asked.get("to") not in i18n.LANGUAGES:
+                    raise ValueError("Dữ liệu không hợp lệ")
+                config.save({"UI_LANG": asked["to"]})
+                return self._reply(200, "Đã lưu")
             if len(parts) == 1 and parts[0] in ("settings", "check-ai"):
                 if parts[0] == "check-ai":
-                    return self._json(llm.check())
+                    return self._json([(name, tr(result)) for name, result in llm.check()])
                 if STATE["running"]:
                     return self._reply(409, "Đang xử lý video, chờ xong rồi hãy đổi cài đặt")
                 settings.save(asked)
@@ -448,5 +458,5 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(port: int = 8766) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    print(f"Mở http://127.0.0.1:{port}  (Ctrl+C để dừng)")
+    print(tr(f"Mở http://127.0.0.1:{port}  (Ctrl+C để dừng)"))
     server.serve_forever()

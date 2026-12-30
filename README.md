@@ -9,7 +9,7 @@
 
 SubBridge transcribes speech on your own machine with Whisper, then has an AI read through the dialogue before translating any of it. That keeps forms of address, names and terminology consistent from start to finish. You review and edit in the browser, then export SRT, VTT, a video with burned-in subtitles, or a dubbed video.
 
-![The SubBridge subtitle editor: video on the left, original and translated text for each line on the right](docs/images/editor.png)
+![The SubBridge subtitle editor: video on the left, original and translated text for each line on the right](docs/images/en/editor.png)
 
 An example from a scene where a grandfather and grandson are fishing, translated into Vietnamese by Claude both ways:
 
@@ -20,7 +20,7 @@ An example from a scene where a grandfather and grandson are fishing, translated
 | I'm losing him! | Tôi sắp mất anh ấy rồi!<br>*(neutral "I")* | Cháu sắp để sổng nó mất!<br>*("I" as a grandchild says it to a grandparent)* |
 
 > [!NOTE]
-> The web interface, command-line help and log messages are currently in Vietnamese only. This page gives the Vietnamese button names next to their English meaning. Subtitles can be in any language that Whisper and your AI provider support.
+> The web interface is available in English and Vietnamese. It follows your browser's language until you pick one with the button in the top right corner. Command-line help and log messages are still in Vietnamese only. Subtitles can be in any language that Whisper and your AI provider support.
 
 ## Contents
 
@@ -60,11 +60,11 @@ An example from a scene where a grandfather and grandson are fishing, translated
 
 **Create subtitles** from a file or link, and choose the language, tone and output:
 
-![The page for creating new subtitles](docs/images/home.png)
+![The page for creating new subtitles](docs/images/en/home.png)
 
 | Subtitle style, previewed on a real frame | A dubbing voice for each character |
 | :---: | :---: |
-| ![Panel for font, size, color and position with a preview image](docs/images/style.png) | ![Panel for choosing each character's voice and pitch, with preview buttons](docs/images/voices.png) |
+| ![Panel for font, size, color and position with a preview image](docs/images/en/style.png) | ![Panel for choosing each character's voice and pitch, with preview buttons](docs/images/en/voices.png) |
 
 <sub>Film shown in the screenshots: <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation, licensed under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. The subtitles and translation were made by SubBridge.</sub>
 
@@ -123,12 +123,12 @@ The commands below assume the `.venv` virtual environment is active.
 python -m subbridge web
 ```
 
-1. Open http://127.0.0.1:8766, choose a file (or paste a link) and a target language in **Dịch sang** (translate to). Leave it empty if you only need subtitles in the original language. Then press **Tạo phụ đề** (create subtitles).
+1. Open http://127.0.0.1:8766, choose a file (or paste a link) and a target language in **Translate to**. Leave it empty if you only need subtitles in the original language. Then press **Create subtitles**.
 2. When processing finishes, review and fix the result in the [editor](#subtitle-editor).
-3. If forms of address or names are wrong, open **Tên, xưng hô và thuật ngữ** (names, address and terminology), edit it and press **Dịch lại theo hồ sơ này** (retranslate with this profile).
-4. Adjust **Kiểu chữ** (style) if you plan to burn the subtitles in, or open **Lồng tiếng** (dubbing) to choose voices. Then download the results.
+3. If forms of address or names are wrong, open **Names, address and terminology**, edit it and press **Retranslate with this profile**.
+4. Adjust **Style for burned-in subtitles** if you plan to burn the subtitles in, or open **Dubbing** to choose voices. Then download the results.
 
-Lines with a yellow background are doubtful. Lines with an orange border may be too fast to read. Tick **Chỉ hiện dòng cần xem** to show only those.
+Lines with a yellow background are doubtful. Lines with an orange border may be too fast to read. Tick **Show only lines to check** to show only those.
 
 ### Subtitle editor
 
@@ -136,19 +136,19 @@ Click a line to select it, then use the toolbar. Changes take effect only after 
 
 | Button | What it does |
 | --- | --- |
-| **Phát dòng** (play line) | Plays only the selected line (`Ctrl+Enter`) |
-| **Bắt đầu / Kết thúc = lúc này** (start / end = now) | Uses the current video position as the time. You can also type a time such as `01:23.500` |
-| **Tách** (split) | Splits at the text cursor. If the video is paused inside the line, that position becomes the split time |
-| **Gộp dòng sau**, **Thêm dòng**, **Xóa dòng** (merge with next, add, delete) | Changes the number of lines. A line with an empty translation is not shown |
-| **Đã xem** (reviewed) | Clears the doubtful mark |
-| **AI dịch lại dòng** (retranslate line) | Retranslates that line, with an optional instruction such as "shorter" |
-| **Dời giờ** (shift) | Shifts all lines, or everything from the selected line onward |
-| **Hoàn tác**, **Làm lại** (undo, redo) | `Ctrl+Z`, `Ctrl+Y` when the cursor is not in a text box. History is cleared on save |
-| **Lưu** (save) | `Ctrl+S` |
+| **Play line** | Plays only the selected line (`Ctrl+Enter`) |
+| **Start = now**, **End = now** | Uses the current video position as the time. You can also type a time such as `01:23.500` |
+| **Split** | Splits at the text cursor. If the video is paused inside the line, that position becomes the split time |
+| **Merge with next**, **Add line**, **Delete line** | Changes the number of lines. A line with an empty translation is not shown |
+| **Reviewed** | Clears the doubtful mark |
+| **AI retranslate line** | Retranslates that line, with an optional instruction such as "shorter" |
+| **Shift** | Shifts all lines, or everything from the selected line onward |
+| **Undo**, **Redo** | `Ctrl+Z`, `Ctrl+Y` when the cursor is not in a text box. History is cleared on save |
+| **Save** | `Ctrl+S` |
 
 - If a video has translations in several languages, the others are kept in step with your edits. Lines that no longer match (split, added, or with a changed source) are translated again the next time you run that language.
-- If the browser can't play the video format (common with MKV), press **Tạo bản xem thử** (create preview copy). The original file is not changed.
-- Styles apply only to burned-in subtitles. **Lưu làm kiểu mặc định** (save as default) lets you reuse a style on other videos through **Kiểu đã lưu** (saved style) or `--look saved`.
+- If the browser can't play the video format (common with MKV), press **Create preview copy**. The original file is not changed.
+- Styles apply only to burned-in subtitles. **Save as default** lets you reuse a style on other videos through **Saved style** or `--look saved`.
 
 ### On the command line
 
@@ -208,7 +208,7 @@ Only download videos from links if you are allowed to.
 | `over` | The original audio gets quieter whenever the dubbed voice speaks | Fast |
 | `replace` | Removes the original voices, keeps music and effects | Voice separation adds about half the video's length on an 8-thread CPU |
 
-- **Choosing voices:** open **Lồng tiếng** on the video's page to choose and preview a voice and pitch for each person. With **Tự chọn** (automatic), SubBridge follows the **Giọng** (voice) column in the names panel, which takes `nam` (male) or `nữ` (female). Use `--speakers` to give each person their own voice. Vietnamese currently has two voices, so people who share one get a different pitch.
+- **Choosing voices:** open **Dubbing** on the video's page to choose and preview a voice and pitch for each person. With **Auto**, SubBridge follows the **Voice (male, female)** column in the names panel. Use `--speakers` to give each person their own voice. Vietnamese currently has two voices, so people who share one get a different pitch.
 - **Original volume:** adjustable from 0 to 200% in the same panel.
 - **Timing:** long lines are read up to 1.4 times faster, then run into the following pause. There is no lip sync.
 - **Editing and dubbing again:** only changed sentences need new audio.
@@ -220,7 +220,7 @@ Only dub content you have the rights to use, and it is good practice to say that
 
 ## Configuration
 
-Open **Cài đặt** (settings) in the web interface, or edit the `.env` file (created from [.env.example](.env.example)). The settings page writes to that same file, takes effect immediately, and has a button to test your AI providers. Saved keys are never shown again on the page. `AI_COMMAND` can only be changed in the file, because it runs a program on your machine.
+Open **Settings** in the web interface, or edit the `.env` file (created from [.env.example](.env.example)). The settings page writes to that same file, takes effect immediately, and has a button to test your AI providers. Saved keys are never shown again on the page. `AI_COMMAND` can only be changed in the file, because it runs a program on your machine.
 
 ### AI providers
 
@@ -250,10 +250,11 @@ Open **Cài đặt** (settings) in the web interface, or edit the `.env` file (c
 | `DUB_VOICE` | empty | Default voice; for `piper`, the path to an `.onnx` file |
 | `RESCUE` | `1` | Look for speech buried under music and noise; `0` turns it off for speed |
 | `FONT` | `Segoe UI` | Font for burned-in subtitles |
+| `UI_LANG` | empty | Web interface language: `en` or `vi`; empty follows the browser |
 
 ## Difficult videos
 
-**Several speakers.** Use `--speakers`, and add `--num-speakers` if you know how many there are. This runs locally and downloads about 47 MB the first time. Speaker labels are guesses: similar voices, overlapping speech and very short lines are easily misassigned. In films, one person is often split across several labels. The AI groups them in the profile, for example `S2, S4; có thể S8` ("possibly S8"), and you can correct it.
+**Several speakers.** Use `--speakers`, and add `--num-speakers` if you know how many there are. This runs locally and downloads about 47 MB the first time. Speaker labels are guesses: similar voices, overlapping speech and very short lines are easily misassigned. In films, one person is often split across several labels. The AI groups them in the profile, for example `S2, S4; possibly S8`, and you can correct it.
 
 **Films with music and sound effects.** SubBridge handles these by itself. In noisy stretches that produced no text, it separates the voices to find where someone is speaking, listens to that spot twice (original and separated audio), and keeps the text only when the two agree. Measured on the whole of [Tears of Steel](https://mango.blender.org) (12 minutes, many gunfight scenes) against the official English subtitles:
 
@@ -364,6 +365,7 @@ python -m pytest -q
 | [media.py](subbridge/media.py) | Audio and video processing with ffmpeg |
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Browser interface |
 | [settings.py](subbridge/settings.py) | Settings page |
+| [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Interface language and its English text |
 
 ## Acknowledgements
 

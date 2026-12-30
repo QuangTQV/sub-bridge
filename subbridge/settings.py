@@ -3,6 +3,7 @@
 import os
 
 from . import config, llm
+from .i18n import tr
 
 KEY, NUMBER, SWITCH, TEXT = "key", "number", "switch", "text"
 
@@ -43,9 +44,9 @@ FIELDS = {field[0]: field for _, fields in GROUPS for field in fields}
 
 def current() -> list[dict]:
     """Cho trang web. Khóa chỉ báo có hay chưa, không bao giờ gửi nội dung."""
-    return [{"title": title, "fields": [
-        {"key": key, "label": label, "kind": kind if isinstance(kind, str) else "choice", "choices": kind if isinstance(kind, tuple) else [],
-         "default": default, "help": note, "set": bool(os.environ.get(key)),
+    return [{"title": tr(title), "fields": [
+        {"key": key, "label": tr(label), "kind": kind if isinstance(kind, str) else "choice", "choices": kind if isinstance(kind, tuple) else [],
+         "default": default, "help": tr(note), "set": bool(os.environ.get(key)),
          "value": "" if kind == KEY else os.environ.get(key, "")}
         for key, label, kind, default, note in fields]} for title, fields in GROUPS]
 

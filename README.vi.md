@@ -120,6 +120,8 @@ Các lệnh bên dưới giả định môi trường ảo `.venv` đã được
 python -m subbridge web
 ```
 
+Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút ở góc trên bên phải. Khi chưa chọn, trang theo ngôn ngữ của trình duyệt.
+
 1. Mở http://127.0.0.1:8766, chọn file (hoặc dán link) và ngôn ngữ đích. Để trống ngôn ngữ đích nếu chỉ cần phụ đề tiếng gốc.
 2. Khi xử lý xong, xem thử và sửa trong [trình sửa](#trình-sửa-phụ-đề).
 3. Nếu xưng hô hoặc tên riêng chưa đúng, mở **Tên, xưng hô và thuật ngữ**, sửa rồi bấm **Dịch lại theo hồ sơ này**.
@@ -247,6 +249,7 @@ Mở **Cài đặt** trên giao diện web, hoặc sửa file `.env` (tạo từ
 | `DUB_VOICE` | trống | Giọng mặc định; với `piper` là đường dẫn file `.onnx` |
 | `RESCUE` | `1` | Tìm lời bị nhạc và tiếng động che; `0` để tắt cho nhanh |
 | `FONT` | `Segoe UI` | Font khi gắn phụ đề vào video |
+| `UI_LANG` | trống | Ngôn ngữ giao diện web: `vi` hoặc `en`; trống thì theo trình duyệt |
 
 ## Xử lý video khó
 
@@ -361,6 +364,7 @@ python -m pytest -q
 | [media.py](subbridge/media.py) | Xử lý âm thanh, video bằng ffmpeg |
 | [web.py](subbridge/web.py), [static/](subbridge/static) | Giao diện trên trình duyệt |
 | [settings.py](subbridge/settings.py) | Trang Cài đặt |
+| [i18n.py](subbridge/i18n.py), [words.py](subbridge/words.py) | Ngôn ngữ giao diện và phần tiếng Anh |
 
 ## Ghi nhận
 

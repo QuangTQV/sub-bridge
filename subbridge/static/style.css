@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 body{font:14px/1.45 "Segoe UI",system-ui,sans-serif;max-width:960px;margin:auto;padding:16px 20px;color:var(--ink);background:var(--page)}
 body.wide{max-width:1560px}
+#language{float:right;margin:0}#language button{padding:3px 10px;font-size:13px}
 h1{font-size:26px;margin:8px 0}h2{font-size:20px;margin:4px 0 14px}a{color:var(--main);text-decoration:none}a:hover{text-decoration:underline}
 input,select,textarea{font:inherit;color:inherit;padding:6px 8px;border:1px solid var(--field);border-radius:6px;background:#fff}
 input[type=checkbox]{accent-color:var(--main);vertical-align:-2px}

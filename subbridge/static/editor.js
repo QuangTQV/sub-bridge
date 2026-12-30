@@ -57,7 +57,7 @@ function mark(i) {
   e.classList.toggle("doubt", !!r.why && !r.checked);
   e.classList.toggle("slow", slow(r));
   e.classList.toggle("over", r.end <= r.start || (i + 1 < rows.length && r.end > rows[i + 1].start + 0.001));
-  e.title = e.classList.contains("over") ? "Giờ của dòng này đè lên dòng sau" : e.classList.contains("slow") ? "Có thể đọc không kịp" : "";
+  e.title = e.classList.contains("over") ? tr("Giờ của dòng này đè lên dòng sau") : e.classList.contains("slow") ? tr("Có thể đọc không kịp") : "";
 }
 function draw() {
   const top = box.children[cur] && box.children[cur].getBoundingClientRect().top;
@@ -66,21 +66,21 @@ function draw() {
     const side = document.createElement("div");
     for (const k of ["start", "end"]) {
       const input = document.createElement("input"); input.className = "time"; input.dataset.k = k; input.value = show(r[k]);
-      input.setAttribute("aria-label", k === "start" ? "Bắt đầu" : "Kết thúc"); side.append(input);
+      input.setAttribute("aria-label", k === "start" ? tr("Bắt đầu") : tr("Kết thúc")); side.append(input);
     }
     if (speakers.length) {
-      const who = document.createElement("select"); who.dataset.k = "who"; who.setAttribute("aria-label", "Người nói");
+      const who = document.createElement("select"); who.dataset.k = "who"; who.setAttribute("aria-label", tr("Người nói"));
       who.append(new Option("—", ""), ...speakers.map(s => new Option(names[s] ? `${s} ${names[s]}` : s, s))); who.value = r.who; side.append(who);
     }
     e.append(side);
     for (const k of doc.translated ? ["source", "text"] : ["source"]) {
       const area = document.createElement("textarea"); area.dataset.k = k; area.value = r[k]; area.rows = 2;
-      area.setAttribute("aria-label", k === "text" ? "Bản dịch" : "Câu gốc");
+      area.setAttribute("aria-label", k === "text" ? tr("Bản dịch") : tr("Câu gốc"));
       if (k === "text" || !doc.translated) area.className = "out";
-      if (k === "text") area.placeholder = "trống: không hiện gì";
+      if (k === "text") area.placeholder = tr("trống: không hiện gì");
       e.append(area);
     }
-    if (r.why && !r.checked) { const w = document.createElement("div"); w.className = "why"; w.textContent = r.why; e.append(w); }
+    if (r.why && !r.checked) { const w = document.createElement("div"); w.className = "why"; w.textContent = tr(r.why); e.append(w); }
     return e;
   }));
   rows.forEach((_, i) => mark(i));
@@ -92,9 +92,9 @@ function select(i) {
   cur = i; if (box.children[i]) box.children[i].classList.add("cur");
 }
 function status() {
-  $("save").textContent = dirty ? "Lưu *" : "Lưu"; $("undo").disabled = !past.length; $("redo").disabled = !future.length;
+  $("save").textContent = dirty ? tr("Lưu") + " *" : tr("Lưu"); $("undo").disabled = !past.length; $("redo").disabled = !future.length;
   const odd = rows.filter(r => r.why && !r.checked).length, fast = rows.filter(slow).length;
-  $("count").textContent = `${rows.length} dòng, ${odd} đáng ngờ (nền vàng), ${fast} khó đọc kịp (viền cam)`;
+  $("count").textContent = tr("{} dòng, {} đáng ngờ (nền vàng), {} khó đọc kịp (viền cam)", rows.length, odd, fast);
 }
 
 // --- sửa trực tiếp ---
@@ -244,7 +244,7 @@ if (profile) {
     const data = {};
     profile.querySelectorAll("[data-key]").forEach(t => data[t.dataset.key] = t.value);
     profile.querySelectorAll("tbody[data-list]").forEach(body => data[body.dataset.list] =
-      [...body.querySelectorAll("tr")].map(tr => Object.fromEntries([...tr.querySelectorAll("[data-f]")].map(i => [i.dataset.f, i.value]))));
+      [...body.querySelectorAll("tr")].map(line => Object.fromEntries([...line.querySelectorAll("[data-f]")].map(i => [i.dataset.f, i.value]))));
     box.inert = true;
     await job(url("retranslate"), {profile: data, review: $("again-review").checked});
     if (!seen) box.inert = false;
@@ -295,10 +295,10 @@ if (looks) {
 const cast = $("cast");
 if (cast) {
   let info = null;
-  const pitches = [["0.9", "trầm hơn"], ["1", "thường"], ["1.13", "cao hơn"], ["1.22", "cao nhất"]];
+  const pitches = [["0.9", tr("trầm hơn")], ["1", tr("thường")], ["1.13", tr("cao hơn")], ["1.22", tr("cao nhất")]];
   const short = name => name.replace(/^[a-z]{2,3}-[A-Za-z]+-/, "").replace(/Neural$/, ""); // vi-VN-HoaiMyNeural -> HoaiMy
   const player = new Audio();
-  const pick = tr => { const [v, p] = tr.querySelectorAll("select"); return v.value ? `${v.value}@${p.value}` : ""; };
+  const pick = line => { const [v, p] = line.querySelectorAll("select"); return v.value ? `${v.value}@${p.value}` : ""; };
   const load = async () => {
     if (!await ready()) return;
     say("Đang lấy danh sách giọng…");
@@ -307,22 +307,22 @@ if (cast) {
     info = await r.json(); say("");
     $("bed").value = Math.round(info.bed * 100);
     cast.replaceChildren(...info.speakers.map(s => {
-      const tr = document.createElement("tr"), voice = document.createElement("select"), tone = document.createElement("select"), hear = document.createElement("button");
+      const line = document.createElement("tr"), voice = document.createElement("select"), tone = document.createElement("select"), hear = document.createElement("button");
       const [name, pitch] = (s.chosen || "@1").split("@");
-      voice.append(new Option(`Tự chọn (${short(s.auto.split("@")[0])})`, ""), ...info.voices.map(v => new Option(v.gender ? `${short(v.name)} (${v.gender})` : short(v.name), v.name)));
+      voice.append(new Option(tr("Tự chọn ({})", short(s.auto.split("@")[0])), ""), ...info.voices.map(v => new Option(v.gender ? `${short(v.name)} (${tr(v.gender)})` : short(v.name), v.name)));
       voice.value = name; tone.append(...pitches.map(([v, t]) => new Option(t, v))); tone.value = pitch; if (!tone.value) tone.value = "1";
-      voice.setAttribute("aria-label", "Giọng của " + s.name); tone.setAttribute("aria-label", "Cao độ của " + s.name);
+      voice.setAttribute("aria-label", tr("Giọng của {}", tr(s.name))); tone.setAttribute("aria-label", tr("Cao độ của {}", tr(s.name)));
       const sync = () => { tone.disabled = !voice.value; }; voice.onchange = sync; sync();
-      hear.type = "button"; hear.textContent = "Nghe thử";
+      hear.type = "button"; hear.textContent = tr("Nghe thử");
       hear.onclick = async () => {
         hear.disabled = true; say("Đang tạo giọng thử… Dịch vụ miễn phí có lúc chập chờn, có thể mất tới một phút.");
-        const got = await call(url("try-voice"), {voice: pick(tr) || s.auto, text: s.sample});
+        const got = await call(url("try-voice"), {voice: pick(line) || s.auto, text: s.sample});
         hear.disabled = false;
         if (got) { say(""); player.src = URL.createObjectURL(await got.blob()); player.play(); }
       };
-      const who = document.createElement("td"); who.textContent = s.name + (s.labels[0] && s.labels[0] !== s.name ? ` (${s.labels.join(", ")})` : "");
-      tr.append(who, ...[voice, tone, hear].map(e => { const td = document.createElement("td"); td.append(e); return td; }));
-      return tr;
+      const who = document.createElement("td"); who.textContent = tr(s.name) + (s.labels[0] && s.labels[0] !== s.name ? ` (${s.labels.join(", ")})` : "");
+      line.append(who, ...[voice, tone, hear].map(e => { const td = document.createElement("td"); td.append(e); return td; }));
+      return line;
     }));
   };
   cast.closest("details").ontoggle = e => { if (e.target.open && !info) load(); };

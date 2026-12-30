@@ -1,4 +1,6 @@
+import ast
 import json
+import re
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -8,13 +10,14 @@ import httpx
 import numpy
 import pytest
 
-from subbridge import config, doubt, dub, evaluate, llm, media, pipeline, segment, separate, speakers, subtitles, transcribe, translate, web
+from subbridge import config, doubt, dub, evaluate, i18n, llm, media, pipeline, segment, separate, settings, speakers, subtitles, transcribe, translate, web
 
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("LLM_CHAIN", raising=False)
+    monkeypatch.setenv("UI_LANG", "")
 
 
 def words(text, start=0.0, step=0.3):
@@ -822,3 +825,108 @@ def test_settings_page_saves_env_without_leaking_keys(tmp_path, monkeypatch):
         assert httpx.get(f"{url}/static/..%2Fweb.py").status_code == 404
     finally:
         server.shutdown()
+
+
+VIETNAMESE = re.compile("[ăâđêôơưàảãáạằẳẵắặầẩẫấậèẻẽéẹềểễếệìỉĩíịòỏõóọồổỗốộờởỡớợùủũúụừửữứựỳỷỹýỵ]", re.I)
+
+
+def shown_texts():
+    """Mọi câu tiếng Việt có thể hiện trên giao diện, tìm thẳng trong mã nguồn."""
+    package = Path(web.__file__).parent
+
+    def texts(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield re.sub(r"%[sd]", "{}", node.value).replace("%%", "%")
+        elif isinstance(node, ast.JoinedStr):
+            yield "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values)
+        elif isinstance(node, ast.IfExp):
+            yield from texts(node.body)
+            yield from texts(node.orelse)
+        elif isinstance(node, ast.BinOp):  # "câu: " + phần thay đổi
+            left = next(iter(texts(node.left)), "{}")
+            yield left + next(iter(texts(node.right)), "{}")
+
+    for path in package.glob("*.py"):
+        if path.name in ("__main__.py", "words.py"):
+            continue
+        source = path.read_text(encoding="utf-8")
+        yield from re.findall(r"\[\[([^\[\]{}]+?)\]\]", re.sub(r"'\s*\n\s*'", "", source)) if path.name == "web.py" else ()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
+                yield from texts(node.exc.args[0])
+            elif isinstance(node, ast.Call) and node.args:
+                name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+                if name in ("info", "warning", "tr", "error_text"):
+                    yield from texts(node.args[0])
+                elif name == "_reply":
+                    yield from texts(node.args[1])
+                elif name in ("_background", "claim"):
+                    yield from texts(node.args[-1])
+    for path in package.glob("static/*.js"):
+        source = path.read_text(encoding="utf-8")
+        yield from (t.replace('\\"', '"') for t in re.findall(r'(?:tr|say)\("((?:[^"\\]|\\.)+)"', source))
+        yield from (t for t in re.findall(r'[?:|] "([^"]+)"', source))
+    for title, fields in settings.GROUPS:
+        yield title
+        yield from (t for f in fields for t in (f[1], f[4]))
+    for title, heads in web.HEADS.values():
+        yield from (title, *heads)
+    yield from (t for tool in web.TOOLS for t in tool[1:])
+    yield from web.LOOK_NAMES.values()
+    yield from ("Đang chuẩn bị", "không ghi tiếng", "không có phụ đề chữ nào", "Giọng đọc", "nam", "nữ", "lỗi {}", "chạy được",
+                "chưa cấu hình, chưa đăng nhập hoặc hết hạn mức")
+    yield from re.findall(r'(?:number\("\w+", |out\[i\] = |k: )"([^"]+)"', "".join(
+        (package / name).read_text(encoding="utf-8") for name in ("web.py", "doubt.py")))
+
+
+def test_every_shown_text_has_an_english_version(monkeypatch):
+    monkeypatch.setenv("UI_LANG", "en")
+    missing = sorted({t for t in shown_texts() if VIETNAMESE.search(i18n.tr(t.replace("{}", "7")))})
+    assert missing == []
+    for text, english in i18n.EN.items():
+        assert text.count("{}") == english.count("{}") and not VIETNAMESE.search(english), text
+
+
+def test_interface_language_follows_browser_then_choice(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ENV", tmp_path / ".env")
+    ident = pipeline.make(three_lines(tmp_path, monkeypatch), "vi")["id"]
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url, token = f"http://127.0.0.1:{server.server_port}", {"X-Token": web.TOKEN}
+    try:
+        assert "Tạo phụ đề" in httpx.get(url, headers={"Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8"}).text
+        monkeypatch.setenv("UI_LANG", "")
+        for path in ("/", "/settings", f"/job/{ident}"):
+            page = httpx.get(url + path, headers={"Accept-Language": "en-US,en;q=0.9"}).text
+            assert '<html lang="en">' in page and "[[" not in page
+            body = re.sub(r'<script type="application/json" id="words">.*?</script>', '', page, flags=re.S).replace("Tiếng Việt", "").replace(">thử<", "><")  # "thử" là hồ sơ do AI giả viết
+            left = [body[max(0, m.start() - 40):m.end() + 20] for m in VIETNAMESE.finditer(body)]
+            assert left == [], path
+        assert not config.ENV.exists()  # đoán theo trình duyệt thì không ghi
+        refused = httpx.post(f"{url}/save/{ident}", json={"rows": [], "version": "cũ"}, headers=token)
+        assert "changed%20somewhere%20else" in refused.text
+        assert httpx.post(f"{url}/language", json={"to": "vi"}).status_code == 403
+        assert httpx.post(f"{url}/language", json={"to": "xx"}, headers=token).status_code == 400
+        assert httpx.post(f"{url}/language", json={"to": "vi"}, headers=token).status_code == 200
+        assert "Tạo phụ đề" in httpx.get(url, headers={"Accept-Language": "en"}).text and "UI_LANG=vi" in config.ENV.read_text()
+    finally:
+        server.shutdown()
+
+
+def test_messages_are_translated_with_their_values(monkeypatch):
+    monkeypatch.setenv("UI_LANG", "en")
+    assert i18n.tr("Đang dịch 40/69 dòng") == "Translating 40/69 lines"
+    assert i18n.tr("Dùng phụ đề có sẵn trong file (không ghi tiếng)") == "Using the subtitles inside the file (language not stated)"
+    assert i18n.tr("Nguồn giọng: phải là một trong edge, openai") == "Voice provider: must be one of edge, openai"
+    assert i18n.tr("câu lạ") == "câu lạ"
+    seen = []
+    monkeypatch.setattr(llm, "complete", lambda system, user: seen.append(system) or "{}")
+    translate.analyze([{"text": "hi"}], "es")
+    monkeypatch.setenv("UI_LANG", "vi")
+    translate.analyze([{"text": "hi"}], "es")
+    assert "bằng tiếng Anh" in seen[0] and "bằng tiếng Anh" not in seen[1]
+
+
+def test_scripts_do_not_shadow_the_translate_function():
+    for script in (Path(web.__file__).parent / "static").glob("*.js"):
+        assert not re.search(r"(?m)^\s+(?:const|let|var) (?:[^;\n]*, )?tr =|\btr =>|\(tr\) =>", script.read_text(encoding="utf-8")), script.name
