@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0
+
+Tells speakers apart far better, keeps names consistent across a series, and runs in Docker.
 
 - **Docker:** `docker compose up -d` runs SubBridge on any computer that has Docker. Settings, models and subtitles are kept in a volume.
 - **Faster, simpler install:** setup now uses uv with locked package versions. On Windows, Python no longer has to be installed first.
@@ -10,6 +12,19 @@
 - **Choose your models** in Settings, with the strengths of each one: Whisper, the very fast Parakeet, PhoWhisper for Vietnamese, and two speaker models.
 - **Series:** episodes with the same series name share characters, forms of address and terminology.
 - **Cleaner subtitles:** edges move to nearby shot changes, and lines that sound like music are marked for review. Optionally, a second model checks the transcription.
+
+### Install or update
+
+Download `SubBridge-1.2.0.zip` below, extract it to a permanent folder and double-click `SubBridge.cmd`; it sets up everything it needs, including Python. With Docker, run `docker compose up -d` in that folder instead and open http://127.0.0.1:8766.
+
+To update, stop SubBridge first, then copy `.env` and the `data` folder from your old folder into the new one. Reload the browser extension from the new `extension` folder. New models are downloaded the first time they are used.
+
+### Known limitations
+
+- Noisy films still contain many errors: 27% to 32% of words were wrong in full runs on a 12-minute action film. Check the result before publishing it.
+- Series memory was tested on two very short episodes only, and no full film has been translated with this version yet.
+- Speaker detection was measured on one film and a few short clips. Nemotron-3 handles up to 8 people.
+- Tested on Windows and in Docker on Windows. Linux, macOS and ARM computers are untested.
 
 ## 1.1.0
 
