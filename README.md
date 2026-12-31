@@ -92,16 +92,19 @@ flowchart LR
 
 ## Installation
 
-**Requirements**
+| | Best for | You need |
+| --- | --- | --- |
+| [Windows](#windows) | Using the Claude Code, Codex or other AI tools already signed in on your computer | Nothing else: the first start fetches [uv](https://docs.astral.sh/uv/), Python and the packages |
+| [Docker](#docker) | The same setup on any computer that runs Docker | Docker with Compose 2 |
+| [uv](#linux-and-macos) | Linux and macOS without Docker | uv |
 
-- Python 3.11 or later. No separate ffmpeg install is needed.
-- About 1.6 GB for the speech recognition model, downloaded on first run.
-- An AI provider if you want translation, see [Configuration](#configuration).
-- Node.js or Deno if you want to download from YouTube links.
+Every option downloads about 1.6 GB for the speech recognition model with your first video. Translation needs an AI provider, see [Configuration](#configuration). Outside Docker, downloading from YouTube links also needs Node.js or Deno.
 
-**Windows, without Git:** download the zip from [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), extract it and double-click `SubBridge.cmd`. The first start installs the required packages.
+### Windows
 
-**Windows (PowerShell)**
+Download `SubBridge-<version>.zip` from [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), extract it and double-click `SubBridge.cmd`. The first start installs everything into that folder.
+
+To install from Git instead:
 
 ```powershell
 git clone https://github.com/QuangTQV/sub-bridge.git
@@ -110,14 +113,46 @@ cd sub-bridge
 .venv\Scripts\Activate.ps1
 ```
 
-**Linux, macOS** (untested)
+### Docker
 
 ```bash
 git clone https://github.com/QuangTQV/sub-bridge.git
 cd sub-bridge
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+docker compose up -d
+```
+
+Open http://127.0.0.1:8766. The browser extension works with it too. If SubBridge is already running outside Docker, quit it first, because both use the same port.
+
+- **Your data:** settings, models and subtitles are kept in a Docker volume. `docker compose down` keeps it; `docker compose down -v` **deletes it**.
+- **Command line:** mount the folder that holds your videos.
+
+  ```bash
+  docker compose run --rm -v "$PWD:/work" -w /work subbridge make film.mp4 --to vi
+  ```
+
+  The container runs as user 1000. On Linux, that user needs write access to the folder.
+- **AI tools:** the container can't use tools installed on your computer. API keys and copy and paste work as usual. To add a tool, set `AI_TOOLS`, rebuild, then sign in once:
+
+  ```bash
+  echo 'AI_TOOLS=@anthropic-ai/claude-code' >> .env
+  docker compose up -d --build
+  docker compose exec subbridge claude
+  ```
+
+- **Ollama or LM Studio on your computer:** use the usual `http://127.0.0.1:11434/v1`; SubBridge redirects it to your computer. On Linux, the AI server must also accept connections from Docker, for example `OLLAMA_HOST=0.0.0.0`. That can expose it to your network, so check your firewall.
+- **To update:** `git pull`, then `docker compose up -d --build`.
+
+The image runs on the CPU only. SubBridge has no login, so the port is open to your own computer only; keep it that way.
+
+### Linux and macOS
+
+Untested outside Docker. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```bash
+git clone https://github.com/QuangTQV/sub-bridge.git
+cd sub-bridge
+uv sync
+source .venv/bin/activate
 ```
 
 The commands below assume the `.venv` virtual environment is active.
@@ -416,7 +451,8 @@ The command reports the word error rate, how many subtitles start on time, and h
 | Copy and paste (`chat`) | Clicked through in headless Edge with a 4-line file and scripted answers |
 | Codex | Starts and signs in; no translation yet, because the test account was out of quota |
 | Translation with API keys, local models | Untested |
-| Linux, macOS, GPU | Untested |
+| Docker | Run with Docker Desktop on Windows: recognition, speakers and burned-in subtitles on a 57-second clip, plus a local AI address with a stand-in server. Translation with a signed-in AI tool was not run in the container |
+| Linux and macOS outside Docker, ARM processors, GPU | Untested |
 
 ## Limitations
 
@@ -428,6 +464,7 @@ The command reports the word error rate, how many subtitles start on time, and h
 ## Development
 
 ```bash
+uv sync --group dev
 python -m pytest -q
 ```
 

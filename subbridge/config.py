@@ -1,8 +1,9 @@
 import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ENV = ROOT / ".env"
+ENV = Path(os.environ.get("ENV_FILE") or ROOT / ".env")
 
 
 def load_env() -> None:
@@ -15,6 +16,12 @@ def load_env() -> None:
 
 def get(name: str, default: str = "") -> str:
     return os.environ.get(name) or default
+
+
+def reachable(url: str) -> str:
+    """Trong Docker, 127.0.0.1 là chính container. LOCAL_HOST cho biết cách gọi sang máy thật."""
+    host = get("LOCAL_HOST")
+    return re.sub(r"^(https?://)(127\.0\.0\.1|localhost)(?=[:/]|$)", lambda m: m[1] + host, url) if host else url
 
 
 def save(values: dict[str, str]) -> None:

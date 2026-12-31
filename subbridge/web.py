@@ -619,14 +619,14 @@ def running(port: int) -> bool:
         return False
 
 
-def serve(port: int = 8766, open_page: bool = False) -> None:
+def serve(port: int = 8766, open_page: bool = False, host: str = "127.0.0.1") -> None:
     address = f"http://127.0.0.1:{port}"
     if running(port):
         print(tr(f"SubBridge đang chạy sẵn ở {address}"))
         if open_page:
             webbrowser.open(address)
         return
-    server = Server(("127.0.0.1", port), Handler)
+    server = Server((host, port), Handler)
     print(tr(f"Mở {address}  (Ctrl+C để dừng)"))
     if open_page:
         threading.Timer(0.3, webbrowser.open, (address,)).start()

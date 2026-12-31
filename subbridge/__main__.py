@@ -41,13 +41,14 @@ def main() -> None:
     score.add_argument("reference", help="phụ đề chuẩn do người làm, cùng ngôn ngữ")
     web = sub.add_parser("web", help="giao diện trên trình duyệt")
     web.add_argument("--port", type=int, default=8766)
+    web.add_argument("--host", default="127.0.0.1", help="địa chỉ lắng nghe; chỉ đổi khi chạy trong Docker")
     web.add_argument("--open", action="store_true", help="mở luôn trình duyệt")
     args = parser.parse_args()
 
     if args.command == "web":
         from . import web as server
 
-        server.serve(args.port, args.open)
+        server.serve(args.port, args.open, args.host)
         return
     if args.command == "eval":
         from . import evaluate, subtitles

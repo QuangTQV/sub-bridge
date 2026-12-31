@@ -1300,3 +1300,12 @@ def test_ai_tools_report_why_they_failed(monkeypatch):
     monkeypatch.setenv("AI_COMMAND", f'"{sys.executable}" -c "import sys;sys.exit(chr(27)+\'[91mERROR:usage-limit\')"')
     assert llm.check() == [("command", "lỗi ERROR:usage-limit")]
     assert llm.complete("s", "u") is None
+
+
+def test_local_ai_is_reached_from_inside_docker(monkeypatch):
+    monkeypatch.delenv("LOCAL_HOST", raising=False)
+    assert config.reachable("http://127.0.0.1:11434/v1") == "http://127.0.0.1:11434/v1"
+    monkeypatch.setenv("LOCAL_HOST", "host.docker.internal")
+    assert config.reachable("http://127.0.0.1:11434/v1") == "http://host.docker.internal:11434/v1"
+    assert config.reachable("http://localhost:1234/v1") == "http://host.docker.internal:1234/v1"
+    assert config.reachable("https://localhost.example.com/v1") == "https://localhost.example.com/v1"

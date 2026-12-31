@@ -89,16 +89,19 @@ flowchart LR
 
 ## Cài đặt
 
-**Yêu cầu**
+| | Hợp với | Cần có |
+| --- | --- | --- |
+| [Windows](#windows) | Dùng Claude Code, Codex hoặc công cụ AI khác đã đăng nhập trên máy | Không cần gì thêm: lần mở đầu tự tải [uv](https://docs.astral.sh/uv/), Python và các gói |
+| [Docker](#docker) | Cài giống nhau trên mọi máy chạy được Docker | Docker có Compose 2 |
+| [uv](#linux-và-macos) | Linux, macOS không dùng Docker | uv |
 
-- Python 3.11 trở lên. Không cần cài ffmpeg riêng.
-- Khoảng 1,6 GB để tải model nhận diện ở lần chạy đầu.
-- Một nguồn AI nếu muốn dịch, xem [Cấu hình](#cấu-hình).
-- Node.js hoặc Deno nếu muốn tải video từ link YouTube.
+Cách nào cũng tải khoảng 1,6 GB model nhận diện lời nói ở video đầu tiên. Muốn dịch thì cần một nguồn AI, xem [Cấu hình](#cấu-hình). Khi không dùng Docker, tải từ link YouTube còn cần Node.js hoặc Deno.
 
-**Windows, không cần Git:** tải file zip ở [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), giải nén rồi bấm đúp `SubBridge.cmd`. Lần đầu sẽ tự cài các gói cần thiết.
+### Windows
 
-**Windows (PowerShell)**
+Tải `SubBridge-<phiên bản>.zip` ở [Releases](https://github.com/QuangTQV/sub-bridge/releases/latest), giải nén rồi bấm đúp `SubBridge.cmd`. Lần đầu sẽ tự cài mọi thứ vào thư mục đó.
+
+Hoặc cài từ Git:
 
 ```powershell
 git clone https://github.com/QuangTQV/sub-bridge.git
@@ -107,14 +110,46 @@ cd sub-bridge
 .venv\Scripts\Activate.ps1
 ```
 
-**Linux, macOS** (chưa kiểm thử)
+### Docker
 
 ```bash
 git clone https://github.com/QuangTQV/sub-bridge.git
 cd sub-bridge
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+docker compose up -d
+```
+
+Mở http://127.0.0.1:8766. Tiện ích trình duyệt cũng dùng được với bản này. Nếu SubBridge đang chạy ngoài Docker thì tắt trước, vì hai bản dùng chung một cổng.
+
+- **Dữ liệu:** cài đặt, model và phụ đề nằm trong một volume của Docker. `docker compose down` vẫn giữ lại; `docker compose down -v` thì **xóa hết**.
+- **Dòng lệnh:** gắn thư mục chứa video vào.
+
+  ```bash
+  docker compose run --rm -v "$PWD:/work" -w /work subbridge make phim.mp4 --to vi
+  ```
+
+  Container chạy bằng người dùng số 1000. Trên Linux, người dùng này cần có quyền ghi vào thư mục đó.
+- **Công cụ AI:** container không dùng được công cụ cài trên máy bạn. Khóa API và Dán tay vẫn dùng như thường. Muốn thêm công cụ thì đặt `AI_TOOLS`, dựng lại rồi đăng nhập một lần:
+
+  ```bash
+  echo 'AI_TOOLS=@anthropic-ai/claude-code' >> .env
+  docker compose up -d --build
+  docker compose exec subbridge claude
+  ```
+
+- **Ollama, LM Studio trên máy bạn:** cứ ghi `http://127.0.0.1:11434/v1`, SubBridge tự chuyển sang máy thật. Trên Linux, máy chủ AI còn phải nhận kết nối từ Docker, ví dụ `OLLAMA_HOST=0.0.0.0`. Cách này có thể mở nó ra mạng, nên hãy kiểm tra tường lửa.
+- **Cập nhật:** `git pull`, rồi `docker compose up -d --build`.
+
+Image chỉ chạy bằng CPU. SubBridge không có đăng nhập nên cổng chỉ mở cho chính máy bạn; hãy giữ nguyên như vậy.
+
+### Linux và macOS
+
+Chưa thử ngoài Docker. Cài [uv](https://docs.astral.sh/uv/getting-started/installation/), rồi:
+
+```bash
+git clone https://github.com/QuangTQV/sub-bridge.git
+cd sub-bridge
+uv sync
+source .venv/bin/activate
 ```
 
 Các lệnh bên dưới giả định môi trường ảo `.venv` đã được kích hoạt.
@@ -415,7 +450,8 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 | Dán tay (`chat`) | Bấm thử trên Edge chạy ẩn với file 4 dòng và câu trả lời soạn sẵn |
 | Codex | Khởi động và đăng nhập được; chưa dịch thử vì tài khoản thử hết hạn mức |
 | Dịch bằng API key, model trên máy | Chưa thử |
-| Linux, macOS, GPU | Chưa thử |
+| Docker | Đã chạy bằng Docker Desktop trên Windows: nghe, phân biệt người nói và gắn phụ đề cho đoạn 57 giây, gọi địa chỉ AI trên máy với máy chủ giả. Chưa dịch bằng công cụ AI đã đăng nhập trong container |
+| Linux, macOS ngoài Docker, máy ARM, GPU | Chưa thử |
 
 ## Giới hạn
 
@@ -427,6 +463,7 @@ Lệnh báo tỉ lệ sai chữ, tỉ lệ phụ đề bắt đầu đúng lúc 
 ## Phát triển
 
 ```bash
+uv sync --group dev
 python -m pytest -q
 ```
 

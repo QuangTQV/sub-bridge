@@ -96,7 +96,7 @@ def _server(prefix: str):
     """Máy chủ kiểu OpenAI do người dùng tự ghi địa chỉ."""
     def call(system: str, user: str, images: list[bytes]) -> str | None:
         base, model = config.get(f"{prefix}_BASE_URL"), config.get(f"{prefix}_MODEL")
-        return _openai_compatible(base, model, config.get(f"{prefix}_API_KEY"), system, user, images) if base and model else None
+        return _openai_compatible(config.reachable(base), model, config.get(f"{prefix}_API_KEY"), system, user, images) if base and model else None
 
     return call
 
@@ -322,7 +322,7 @@ def discover() -> list[dict]:
     """Những AI dùng được ngay: công cụ đã cài, máy chủ đang chạy trên máy, dịch vụ đã có khóa. Không gửi lời nhắc nào."""
     keyed = [n for n in SERVICES if config.get(f"{n.upper()}_API_KEY")]
     with ThreadPoolExecutor(8) as pool:
-        apps = pool.map(lambda port: _models(f"http://127.0.0.1:{port}/v1", timeout=2), LOCAL_APPS.values())
+        apps = pool.map(lambda port: _models(config.reachable(f"http://127.0.0.1:{port}/v1"), timeout=2), LOCAL_APPS.values())
         lists = pool.map(lambda n: _models(SERVICES[n], config.get(f"{n.upper()}_API_KEY")), keyed)
         out = [{"name": n, "title": title(n)} for n, program in CLIS.items() if _find(program)]
         out += [{"name": "local", "title": app, "base": f"http://127.0.0.1:{port}/v1", "models": models}

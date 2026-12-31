@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+- **Docker:** `docker compose up -d` runs SubBridge on any computer that has Docker. Settings, models and subtitles are kept in a volume.
+- **Faster, simpler install:** setup now uses uv with locked package versions. On Windows, Python no longer has to be installed first.
+
 ## 1.1.0
 
 Translate with almost any AI, including free chat websites.
