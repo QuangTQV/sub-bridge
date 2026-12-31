@@ -4,6 +4,7 @@
 
 - **Docker:** `docker compose up -d` runs SubBridge on any computer that has Docker. Settings, models and subtitles are kept in a volume.
 - **Faster, simpler install:** setup now uses uv with locked package versions. On Windows, Python no longer has to be installed first.
+- **Faster processing:** subtitles are burned in with the Intel graphics chip when available, independent AI requests such as review run three at a time, and speakers are told apart while the AI restores punctuation. Translation itself still runs in order, so each batch sees the lines before it.
 
 ## 1.1.0
 

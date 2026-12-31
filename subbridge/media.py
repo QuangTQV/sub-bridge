@@ -2,11 +2,12 @@
 
 import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import imageio_ffmpeg
 
-from . import stop
+from . import config, stop
 
 TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")  # dạng ảnh (PGS, VobSub) không lấy ra chữ được
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -125,6 +126,19 @@ def pitch(source: Path, out: Path, factor: float) -> Path:
     return out
 
 
+X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+QUICK_SYNC = ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "18", "-pix_fmt", "nv12"]
+
+
+@lru_cache
+def encoders() -> list[list]:
+    """Các cách nén hình, thử lần lượt. Chip đồ họa Intel nhanh hơn mà hình không kém x264 ở mức này; không có thì dùng CPU."""
+    if config.get("HARDWARE_VIDEO", "1") == "0":
+        return [X264]
+    trial = _run(["-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=0.2", *QUICK_SYNC, "-f", "null", "-"])
+    return [X264] if trial.returncode else [QUICK_SYNC, X264]
+
+
 def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = None, ass: Path | None = None,
         bed: float = 1.0) -> Path:
     """Trộn giọng đọc với tiếng gốc (tự nhỏ lại khi có giọng đọc), hoặc với nhạc nền `music` đã tách sẵn.
@@ -138,10 +152,9 @@ def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = N
     if not info["width"]:
         attempts = [["-c:a", "libmp3lame", "-b:a", "192k"]]
     else:
-        encode = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
         tail = ["-map", "0:v:0", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]
         # Giữ nguyên hình nếu được; định dạng hình không cho vào MP4 được thì mới nén lại.
-        attempts = [["-vf", f"ass={ass.name}", *encode, *tail]] if ass else [["-c:v", "copy", *tail], [*encode, *tail]]
+        attempts = [["-vf", f"ass={ass.name}", *e, *tail] for e in encoders()] if ass else [["-c:v", "copy", *tail], *([*e, *tail] for e in encoders())]
     for options in attempts:
         done = _run([*inputs, "-filter_complex", sound, "-map", "[out]", *options, *end], cwd=ass.parent if ass else None)
         if not done.returncode:
@@ -151,12 +164,12 @@ def mix(source: Path, voice: Path, out: Path, info: dict, music: Path | None = N
 
 def burn(source: Path, ass: Path, out: Path) -> Path:
     # Chạy ngay trong thư mục chứa file .ass để khỏi phải thoát ký tự đường dẫn Windows trong bộ lọc.
-    done = _run(["-i", source.resolve(), "-vf", f"ass={ass.name}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
-                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out.resolve()],
-                cwd=ass.parent)
-    if done.returncode:
-        raise RuntimeError("Gắn phụ đề vào video thất bại: " + done.stderr.strip()[-300:])
-    return out
+    for encode in encoders():
+        done = _run(["-i", source.resolve(), "-vf", f"ass={ass.name}", *encode, "-c:a", "aac", "-b:a", "192k",
+                     "-movflags", "+faststart", out.resolve()], cwd=ass.parent)
+        if not done.returncode:
+            return out
+    raise RuntimeError("Gắn phụ đề vào video thất bại: " + done.stderr.strip()[-300:])
 
 
 PEAKS = 50  # số vạch sóng âm mỗi giây

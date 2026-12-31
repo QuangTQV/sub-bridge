@@ -266,6 +266,12 @@ def by_hand() -> bool:
     return chain()[:1] == ["chat"]
 
 
+def together() -> int:
+    """Số lời nhắc nên gửi cùng lúc. Dán tay chỉ làm được từng cái; model trên máy chạy dồn chỉ chậm thêm."""
+    names = chain()
+    return 1 if "chat" in names or names[:1] in (["local"], ["command"]) else 3
+
+
 CLIS = {"claude_cli": "claude", "codex": "codex", "gemini_cli": "gemini", "copilot": "copilot", "qwen_cli": "qwen", "opencode": "opencode"}
 PROVIDERS = {"claude_cli": _claude_cli, "codex": _codex, "gemini_cli": _gemini_cli, "copilot": _copilot, "qwen_cli": _qwen_cli,
              "opencode": _opencode, "anthropic": _anthropic, **{name: _service(name) for name in SERVICES},
@@ -277,7 +283,9 @@ def chain() -> list[str]:
 
 
 def complete(system: str, user: str, images: list[bytes] = ()) -> str | None:
-    for name in chain():
+    # Gửi nhiều lời nhắc cùng lúc dễ chạm giới hạn của nhà cung cấp. Lúc đó không được lặng lẽ đổi sang AI dự phòng, vì
+    # mỗi phần một AI thì xưng hô và văn phong lệch nhau; nơi gọi sẽ làm lại lần lượt với đủ các nguồn.
+    for name in chain()[:1] if stop.helping() else chain():
         try:
             text = PROVIDERS[name](system, user, list(images))
         except Exception as error:  # một nguồn lỗi thì thử nguồn kế tiếp

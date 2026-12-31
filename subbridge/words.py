@@ -286,6 +286,9 @@ EN: dict[str, str] = {
     "Có {} giây ồn mà chưa ra chữ, đang tìm lời bị che": "{} noisy seconds without text; looking for buried speech",
     "Đang tìm lời bị nhạc và tiếng động che {}%": "Looking for speech under music and noise {}%",
     "Đang tải model tách giọng (30 MB)": "Downloading the voice separation model (30 MB)",
+    "Bỏ qua một phần của bước {}: {}": "Skipped part of the step {}: {}",
+    "soát lại": "review",
+    "ngắt câu theo nghĩa": "splitting by meaning",
     "Đang tách giọng khỏi nhạc {}%": "Separating voices from music {}%",
     "Đang tải model tách lượt nói (7 MB)": "Downloading the speaker turn model (7 MB)",
     "Đang tải model nhận giọng (40 MB)": "Downloading the voice recognition model (40 MB)",
@@ -314,8 +317,6 @@ EN: dict[str, str] = {
     "{} câu đọc trễ hơn 1 giây vì bản dịch dài hơn lời gốc": "{} sentences start more than 1 second late because the translation is longer than the original",
     "AI trả lời sai định dạng, thử lại": "The AI answered in the wrong format, trying again",
     "Không xem được hình, giữ bản dịch theo lời thoại: {}": "Couldn't use the frames, keeping the text-only translation: {}",
-    "Bỏ qua bước soát lại: {}": "Skipping the review: {}",
-    "Bỏ qua bước ngắt câu theo nghĩa: {}": "Skipping line breaks by meaning: {}",
     "AI {} lỗi: {}": "AI provider {} failed: {}",
     # --- tiện ích trình duyệt ---
     "Đang tìm phụ đề có sẵn của video": "Looking for the video's own subtitles",

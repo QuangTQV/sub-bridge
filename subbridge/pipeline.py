@@ -6,6 +6,7 @@ import logging
 import re
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config, doubt, dub, llm, media, segment, separate, speakers as voices, subtitles, transcribe, translate
@@ -109,6 +110,12 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
                                          None if music or config.get("RESCUE", "1") == "0" else source), **asked}
         write_json(folder / "heard.json", heard)
         partial.unlink(missing_ok=True)
+    turns = None
+    if speakers and heard["words"]:  # chạy bằng CPU nên làm luôn trong lúc chờ AI trả lời ở các bước dưới
+        log.info("Đang phân biệt người nói")
+        pool = ThreadPoolExecutor(1)
+        turns = pool.submit(lambda: voices.turns(transcribe.load_wav(audio), speakers))
+        pool.shutdown(wait=False)
     polish = config.get("PUNCTUATE", "1") != "0" and not llm.by_hand()
     if polish and "punctuated" not in heard and segment.unpunctuated(heard["words"]):
         log.info("Lời nghe được thiếu dấu câu, AI đang thêm dấu để ngắt câu đúng chỗ")
@@ -120,9 +127,8 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
         heard.update(words=translate.split_long(heard["words"]), split=True)
         write_json(folder / "heard.json", heard)
     words = segment.rejoin(heard["words"])
-    if speakers and words:
-        log.info("Đang phân biệt người nói")
-        words = voices.assign(words, voices.turns(transcribe.load_wav(audio), speakers))
+    if turns:
+        words = voices.assign(words, turns.result())
     audio.unlink(missing_ok=True)
     cues = segment.segment(words)
     if not cues:

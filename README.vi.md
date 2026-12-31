@@ -353,6 +353,7 @@ Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -
 | `DUB_ENGINE` | `edge` | Nguồn giọng đọc: `edge`, `openai`, hoặc `piper` (chạy trên máy) |
 | `DUB_VOICE` | trống | Giọng mặc định; với `piper` là đường dẫn file `.onnx` |
 | `RESCUE` | `1` | Tìm lời bị nhạc và tiếng động che; `0` để tắt cho nhanh |
+| `HARDWARE_VIDEO` | `1` | Gắn phụ đề bằng chip đồ họa Intel nếu máy có. Khi thử thì nhanh khoảng gấp đôi, hình không kém, nhưng file nặng hơn khoảng 25%; `0` để luôn dùng CPU |
 | `LIVE_MODEL` | `small` | Model nghe cho phụ đề trực tiếp của tiện ích; `base` nhanh hơn nhưng kém hơn |
 | `FONT` | `Segoe UI` | Font khi gắn phụ đề vào video |
 | `UI_LANG` | trống | Ngôn ngữ giao diện web: `vi` hoặc `en`; trống thì theo trình duyệt |

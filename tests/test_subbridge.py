@@ -1309,3 +1309,90 @@ def test_local_ai_is_reached_from_inside_docker(monkeypatch):
     assert config.reachable("http://127.0.0.1:11434/v1") == "http://host.docker.internal:11434/v1"
     assert config.reachable("http://localhost:1234/v1") == "http://host.docker.internal:1234/v1"
     assert config.reachable("https://localhost.example.com/v1") == "https://localhost.example.com/v1"
+
+
+def test_independent_requests_run_together_and_failures_are_retried_alone():
+    busy, most, tries, lock = 0, 0, [], threading.Lock()
+
+    def work(n):
+        nonlocal busy, most
+        with lock:
+            busy += 1
+            most = max(most, busy)
+            tries.append(n)
+        time.sleep(.05)
+        with lock:
+            busy -= 1
+        if n == 2 and tries.count(2) == 1:
+            raise RuntimeError("gọi dồn dập")
+        return n * 10
+
+    assert stop.each(work, [1, 2, 3, 4, 5, 6], 3) == [10, 20, 30, 40, 50, 60]
+    assert most == 3 and tries.count(2) == 2 and tries[-1] == 2
+    most = 0
+    assert stop.each(work, [7, 8], 1) == [70, 80] and most == 1
+
+
+def test_stop_reaches_requests_running_together():
+    stop.begin()
+    try:
+        started = time.monotonic()
+        threading.Timer(.3, stop.request).start()
+        with pytest.raises(stop.Stopped):
+            stop.each(lambda n: stop.run([sys.executable, "-c", "import time; time.sleep(20)"]), [1, 2, 3, 4], 2)
+        assert time.monotonic() - started < 10 and not stop._helpers
+    finally:
+        stop.end()
+
+
+def test_pasting_and_local_models_get_one_prompt_at_a_time(monkeypatch):
+    for names, wanted in (("claude_cli,anthropic", 3), ("claude_cli,chat", 1), ("local,claude_cli", 1), ("command", 1)):
+        monkeypatch.setenv("LLM_CHAIN", names)
+        assert llm.together() == wanted
+
+
+def test_review_keeps_the_other_parts_when_one_part_fails(monkeypatch):
+    monkeypatch.setenv("LLM_CHAIN", "claude_cli")
+    monkeypatch.setattr(translate, "_size", lambda: 2)
+    cues = [{"start": i, "end": i + 1, "text": f"line {i}"} for i in range(6)]
+
+    def ai(system, user):
+        batch = json.loads(user)
+        return None if "2" in batch else json.dumps({k: "sửa " + k for k in batch})
+
+    monkeypatch.setattr(llm, "complete", ai)
+    assert translate.review(cues, ["cũ"] * 6, "vi", {}) == ["sửa 0", "sửa 1", "cũ", "cũ", "sửa 4", "sửa 5"]
+
+
+def test_burning_falls_back_to_the_cpu_when_the_graphics_chip_refuses(tmp_path, monkeypatch):
+    source, captions = tmp_path / "a.mp4", tmp_path / "a.ass"
+    media._run(["-f", "lavfi", "-i", "color=c=navy:s=320x240:r=10:d=1", source])
+    captions.write_text(subtitles.ass([{"start": 0, "end": 1, "text": "Xin chào"}], 320, 240), encoding="utf-8")
+    monkeypatch.setattr(media, "encoders", lambda: [["-c:v", "khong_co"], media.X264])
+    assert media.probe(media.burn(source, captions, tmp_path / "b.mp4"))["width"] == 320
+
+
+def test_parallel_requests_never_switch_to_the_backup_ai(monkeypatch):
+    """Nguồn chính từ chối vì gọi dồn dập: phải làm lại bằng chính nó, không để AI khác dịch xen vào."""
+    busy, used, lock = 0, [], threading.Lock()
+
+    def main(system, user, images):
+        nonlocal busy
+        with lock:
+            busy += 1
+            crowded = busy > 1
+        time.sleep(.05)
+        with lock:
+            busy -= 1
+        if crowded:
+            raise llm.Failed("rate limit")
+        used.append("chính")
+        return json.dumps({k: "sửa " + k for k in json.loads(user)})
+
+    monkeypatch.setenv("LLM_CHAIN", "claude_cli,codex")
+    monkeypatch.setitem(llm.PROVIDERS, "claude_cli", main)
+    monkeypatch.setitem(llm.PROVIDERS, "codex", lambda *a: used.append("dự phòng") or "{}")
+    monkeypatch.setattr(translate, "_size", lambda: 2)
+    cues = [{"start": i, "end": i + 1, "text": f"line {i}"} for i in range(12)]
+    assert translate.review(cues, ["cũ"] * 12, "vi", {}) == [f"sửa {i}" for i in range(12)]
+    assert set(used) == {"chính"}

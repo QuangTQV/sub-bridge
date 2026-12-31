@@ -4,8 +4,10 @@ import os
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 _asked, _worker = threading.Event(), None
+_helpers: dict[int, bool] = {}  # các luồng đang làm giúp: luồng -> có dừng theo luồng chính không
 
 
 class Stopped(BaseException):
@@ -36,9 +38,40 @@ def working() -> bool:
     return _worker is not None and threading.get_ident() == _worker
 
 
+def helping() -> bool:
+    """Đang ở trong luồng phụ của each()."""
+    return threading.get_ident() in _helpers
+
+
 def check() -> None:
-    if _asked.is_set() and threading.get_ident() == _worker:
+    if _asked.is_set() and (threading.get_ident() == _worker or _helpers.get(threading.get_ident())):
         raise Stopped
+
+
+def each(work, items: list, workers: int) -> list:
+    """[work(item)] theo thứ tự, làm nhiều việc cùng lúc. Việc nào lỗi thì làm lại riêng ở cuối, vì lỗi có thể chỉ do gọi dồn dập."""
+    if workers < 2 or len(items) < 2:
+        return [work(item) for item in items]
+    mine = working()
+
+    def help_with(item):
+        _helpers[threading.get_ident()] = mine
+        try:
+            check()
+            return work(item), None
+        except Exception as error:
+            return None, error
+        finally:
+            _helpers.pop(threading.get_ident(), None)
+
+    with ThreadPoolExecutor(workers) as pool:
+        jobs = [pool.submit(help_with, item) for item in items]
+        try:
+            done = [job.result() for job in jobs]
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return [work(item) if error else result for item, (result, error) in zip(items, done)]
 
 
 def run(args: list, input=None, timeout: float | None = None, check_code: bool = False, **options) -> subprocess.CompletedProcess:

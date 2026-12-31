@@ -6,7 +6,7 @@ import logging
 import re
 import unicodedata
 
-from . import llm
+from . import llm, stop
 from .i18n import language
 from .segment import ENDS, LINE, SOFT, SPEED, crowded, width
 
@@ -52,6 +52,24 @@ def _ask(system: str, user: str, images: list[bytes] = ()) -> dict:
         except ValueError:
             log.warning("AI trả lời sai định dạng, thử lại")
     raise RuntimeError("AI trả lời sai định dạng hai lần liền")
+
+
+def _ask_all(system: str, users: list[str], step: str) -> list[dict]:
+    """Hỏi nhiều phần không phụ thuộc nhau. Phần nào hỏng hẳn thì trả {} để giữ nguyên phần đó."""
+    def ask(user):
+        try:
+            return _ask(system, user)
+        except RuntimeError as error:
+            return error
+
+    out = stop.each(ask, users, llm.together())
+    for i, reply in enumerate(out):
+        if isinstance(reply, RuntimeError):
+            reply = ask(users[i])  # có thể chỉ do gọi dồn dập
+            if isinstance(reply, RuntimeError):
+                log.warning("Bỏ qua một phần của bước %s: %s", step, reply)
+            out[i] = {} if isinstance(reply, RuntimeError) else reply
+    return out
 
 
 PART = 50000  # số ký tự lời thoại mỗi lần đọc
@@ -221,14 +239,9 @@ def review(cues: list[dict], lines: list[str], target: str, context: dict, note:
               f"Hồ sơ video: {json.dumps(context, ensure_ascii=False)}\nGhi chú của người dùng: {note or 'không có'}")
     out = list(lines)
     size = _size()
-    for first in range(0, len(cues), size):
-        batch = {str(i): {**_line(cues[i], cues[i]["text"]), "translation": out[i], "max": _budget(cues[i])}
-                 for i in range(first, min(first + size, len(cues)))}
-        try:
-            reply = _ask(system, json.dumps(batch, ensure_ascii=False))
-        except RuntimeError as error:
-            log.warning("Bỏ qua bước soát lại: %s", error)
-            break
+    batches = [{str(i): {**_line(cues[i], cues[i]["text"]), "translation": out[i], "max": _budget(cues[i])}
+                for i in range(first, min(first + size, len(cues)))} for first in range(0, len(cues), size)]
+    for batch, reply in zip(batches, _ask_all(system, [json.dumps(b, ensure_ascii=False) for b in batches], "soát lại")):
         for key, value in reply.items():
             if key in batch and isinstance(value, str) and value.strip():
                 out[int(key)] = value.strip()
@@ -249,18 +262,19 @@ def punctuate(words: list) -> list:
               "Chèn dấu câu đúng theo ngôn ngữ của nó. Giữ nguyên từng chữ, không sửa, không thêm, không bớt, không dịch.\n"
               "Chỉ trả về đoạn văn đã có dấu.")
     out = [list(w) for w in words]
-    first = 0
+    chunks, first = [], 0
     while first < len(out):
         last, size = first, 0
         while last < len(out) and size < CHUNK:
             size += len(out[last][0])
             last += 1
-        text = "".join(w[0] for w in out[first:last]).strip()
-        reply = llm.complete(system, text)
-        if reply is None:
-            break
-        _transfer(out, first, last, reply)
+        chunks.append((first, last))
         first = last
+    replies = stop.each(lambda c: llm.complete(system, "".join(w[0] for w in words[c[0]:c[1]]).strip()), chunks, llm.together())
+    for (first, last), reply in zip(chunks, replies):
+        reply = reply or llm.complete(system, "".join(w[0] for w in words[first:last]).strip())  # có thể chỉ do gọi dồn dập
+        if reply is not None:
+            _transfer(out, first, last, reply)
     return out
 
 
@@ -275,13 +289,9 @@ def split_long(words: list) -> list:
               "hay từ nối khỏi vế sau nó. Giữ nguyên từng chữ, không sửa, không thêm, không bớt, không dịch.\n"
               'Chỉ trả về JSON: {"<id>": "câu đã chia dòng"}.')
     out = [[*w, *[None] * (6 - len(w))] for w in words]
-    for k in range(0, len(spans), 30):
-        batch = {str(n): "".join(w[0] for w in words[a:b]).strip() for n, (a, b) in enumerate(spans[k:k + 30], k)}
-        try:
-            reply = _ask(system, json.dumps(batch, ensure_ascii=False))
-        except RuntimeError as error:
-            log.warning("Bỏ qua bước ngắt câu theo nghĩa: %s", error)
-            break
+    starts = range(0, len(spans), 30)
+    batches = [{str(n): "".join(w[0] for w in words[a:b]).strip() for n, (a, b) in enumerate(spans[k:k + 30], k)} for k in starts]
+    for k, reply in zip(starts, _ask_all(system, [json.dumps(b, ensure_ascii=False) for b in batches], "ngắt câu theo nghĩa")):
         for n in range(k, min(k + 30, len(spans))):
             a, b = spans[n]
             for i, gap in _gaps(out, a, b, str(reply.get(str(n)) or "")):
@@ -348,9 +358,9 @@ def fix(cues: list[dict], language: str, note: str = "") -> list[str]:
               "Chỉ sửa từ nghe nhầm, chính tả, dấu câu, viết hoa. Không diễn đạt lại, không dịch.\n"
               'Chỉ trả về JSON: {"<id>": "câu đã sửa"} cho những câu cần sửa.')
     lines = [c["text"] for c in cues]
-    for first in range(0, len(cues), BATCH * 2):
-        batch = {str(i): lines[i] for i in range(first, min(first + BATCH * 2, len(cues)))}
-        reply = _ask(system, f"Ghi chú: {note or 'không có'}\n{json.dumps(batch, ensure_ascii=False)}")
+    batches = [{str(i): lines[i] for i in range(first, min(first + BATCH * 2, len(cues)))} for first in range(0, len(cues), BATCH * 2)]
+    replies = stop.each(lambda b: _ask(system, f"Ghi chú: {note or 'không có'}\n{json.dumps(b, ensure_ascii=False)}"), batches, llm.together())
+    for batch, reply in zip(batches, replies):
         for key, value in reply.items():
             if key in batch and str(value).strip():
                 lines[int(key)] = str(value).strip()

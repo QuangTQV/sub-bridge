@@ -354,6 +354,7 @@ Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is n
 | `DUB_ENGINE` | `edge` | Voice provider: `edge`, `openai`, or `piper` (runs locally) |
 | `DUB_VOICE` | empty | Default voice; for `piper`, the path to an `.onnx` file |
 | `RESCUE` | `1` | Look for speech buried under music and noise; `0` turns it off for speed |
+| `HARDWARE_VIDEO` | `1` | Burn subtitles in with the Intel graphics chip when there is one. In tests it was about twice as fast with equal picture quality, but files were about 25% larger; `0` always uses the CPU |
 | `LIVE_MODEL` | `small` | Speech model for the extension's live subtitles; `base` is faster but less accurate |
 | `FONT` | `Segoe UI` | Font for burned-in subtitles |
 | `UI_LANG` | empty | Web interface language: `en` or `vi`; empty follows the browser |
