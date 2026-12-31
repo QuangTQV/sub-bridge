@@ -12,7 +12,8 @@ import httpx
 import numpy
 import pytest
 
-from subbridge import config, desktop, doubt, dub, evaluate, extension, fetch, i18n, live, llm, media, pipeline, segment, separate, settings, speakers, stop, subtitles, transcribe, translate, web
+from subbridge import (config, desktop, doubt, dub, evaluate, extension, fetch, i18n, intel, live, llm, media, nemotron, parakeet, pipeline, segment, separate,
+                       series, settings, shots, song, speakers, stop, subtitles, transcribe, translate, web)
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +21,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("LLM_CHAIN", raising=False)
     monkeypatch.setenv("UI_LANG", "")
+    for name in ("WHISPER_INTEL", "SONGS", "SHOTS"):  # các bước này tải model hoặc chạy trên chip thật
+        monkeypatch.setenv(name, "0")
 
 
 def words(text, start=0.0, step=0.3):
@@ -518,7 +521,7 @@ def test_long_audio_is_heard_in_parts_and_resumes(tmp_path, monkeypatch):
         return ([], "la") if offset == 0 else ([[" hi", 1.0, 1.5, None, .9]], "en")  # đoạn đầu chỉ có nhạc, đoán sai tiếng
 
     monkeypatch.setattr(transcribe, "_hear", hear)
-    monkeypatch.setattr("faster_whisper.WhisperModel", lambda *a, **k: None)
+    monkeypatch.setattr(intel, "whisper", lambda *a, **k: None)
     with pytest.raises(RuntimeError):
         transcribe.transcribe(path, keep=kept.append)
     out = transcribe.transcribe(path, saved=kept[-1])
@@ -871,6 +874,7 @@ def shown_texts():
     for title, fields in settings.GROUPS:
         yield title
         yield from (t for f in fields for t in (f[1], f[4]))
+        yield from (t for f in fields if isinstance(f[2], list) for choice in f[2] for t in choice[1:])
     for title, heads in web.HEADS.values():
         yield from (title, *heads)
     yield from (t for tool in web.TOOLS for t in tool[1:])
@@ -1396,3 +1400,129 @@ def test_parallel_requests_never_switch_to_the_backup_ai(monkeypatch):
     cues = [{"start": i, "end": i + 1, "text": f"line {i}"} for i in range(12)]
     assert translate.review(cues, ["cũ"] * 12, "vi", {}) == [f"sửa {i}" for i in range(12)]
     assert set(used) == {"chính"}
+
+
+def test_models_can_be_chosen_with_their_strengths(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "ENV", tmp_path / ".env")
+    fields = {f["key"]: f for group in settings.current() for f in group["fields"]}
+    assert fields["WHISPER_MODEL"]["kind"] == "pick" and all(c["about"] for c in fields["WHISPER_MODEL"]["choices"])
+    for key in ("WHISPER_MODEL", "LIVE_MODEL", "SPEAKER_ENGINE"):
+        assert fields[key]["default"] == fields[key]["choices"][0]["value"]
+    settings.save({"WHISPER_MODEL": "ai-do/model-rieng"})  # tên ngoài danh sách vẫn dùng được
+    assert transcribe.model_name("vi") == "ai-do/model-rieng"
+    settings.save({"WHISPER_MODEL": "parakeet-v3"})
+    assert transcribe.model_name("en-US") == "parakeet-v3"
+    assert transcribe.model_name("vi") == transcribe.model_name("") == transcribe.DEFAULT
+
+
+def test_speaker_model_follows_choice_and_people(monkeypatch):
+    assert speakers.engine() == speakers.engine(8) == "nemotron" and speakers.engine(9) == "titanet"
+    monkeypatch.setenv("SPEAKER_ENGINE", "titanet")
+    assert speakers.engine() == "titanet"
+
+
+def test_nemotron_memory_keeps_every_voice():
+    probs = numpy.zeros((500, 8), numpy.float32)
+    probs[:300, 0] = 0.95
+    probs[300:320, 1] = 0.9  # nói rất ít, vẫn phải được nhớ
+    chosen = nemotron.select(probs)
+    assert len(chosen) == nemotron.CACHE and (numpy.isin(chosen, range(300, 320))).sum() == 20
+    assert (chosen == 500).any() and chosen.max() <= 500
+
+
+def test_nemotron_turns_merge_gaps_and_limit_people(monkeypatch):
+    speech = numpy.zeros((1000, 8), numpy.float32)
+    speech[0:200, 2] = speech[230:400, 2] = 1  # nghỉ 0,3 giây vẫn là một lượt
+    speech[380:700, 5] = 1
+    speech[800:850, 7] = 1
+    monkeypatch.setattr(nemotron, "activity", lambda audio, model: speech.copy())
+    assert nemotron.turns(None, None) == [(0.0, 4.0, 2), (3.8, 7.0, 5), (8.0, 8.5, 7)]
+    assert {w for *_, w in nemotron.turns(None, None, 2)} == {2, 5}
+
+
+def test_parakeet_pieces_become_words():
+    result = type("R", (), {"tokens": [" He", "llo", " wor", "ld", "."], "timestamps": [0.1, 0.3, 0.5, 0.7, 3.0]})
+    assert parakeet.words(result, 10, 4) == [[" Hello", 10.1, 10.5, None, None], [" world.", 10.5, 13.4, None, None]]
+    assert parakeet.knows("en-US") and not parakeet.knows("vi") and not parakeet.knows("")
+
+
+def test_shot_changes_pull_subtitle_edges_but_never_cut_speech():
+    def cue(start, end, first, last):
+        return {"start": start, "end": end, "text": "x", "words": [["x", first, last]]}
+    cues = shots.snap([cue(1, 3.3, 1, 2.9), cue(5.2, 7, 5.2, 7), cue(9, 10.2, 9, 10.2), cue(12, 13, 12, 13)], [3.1, 5.0, 10.0, 13.3])
+    assert (cues[0]["start"], cues[0]["end"]) == (1, 3.02)  # chữ vương sang cảnh sau
+    assert cues[1]["start"] == 5.0                          # cảnh vừa cắt trước lời một chút
+    assert cues[2]["end"] == 10.2                           # đang nói thì không cắt
+    assert cues[3]["end"] == 13.22                          # kéo tới hết cảnh thay vì tắt sớm
+    assert shots.snap([cue(1, 2, 1, 2)], []) == [cue(1, 2, 1, 2)]
+
+
+def test_series_keeps_people_and_terms_between_episodes(tmp_path, monkeypatch):
+    asked = []
+
+    def ai(system, user):
+        if "biên tập viên" not in system:
+            return fake_ai(system, user)
+        asked.append(user)
+        return json.dumps({"summary": "tập này", "people": [{"name": "Lan", "label": "S1", "address": "xưng em, gọi anh"}],
+                           "glossary": [{"source": "Gate", "target": "Cổng"}]})
+
+    monkeypatch.setattr(llm, "complete", ai)
+    for n in (1, 2):
+        path = tmp_path / f"tap{n}.srt"
+        path.write_text(f"1\n00:00:0{n},000 --> 00:00:0{n + 2},000\nHello {n}\n", encoding="utf-8")
+        ident = pipeline.make(path, "vi", show="Phim Hay")["id"]
+    assert "tập trước" not in asked[0] and "xưng em, gọi anh" in asked[1] and "Cổng" in asked[1] and '"S1"' not in asked[1]
+    assert series.names() == ["Phim Hay"] and series.load("phim hay ", "VI")["people"][0]["name"] == "Lan"
+    # Người dùng sửa hồ sơ thì bản sửa thắng; AI đổi ý thì không.
+    pipeline.retranslate(ident, {"people": [{"name": "Lan", "address": "xưng tôi"}]})
+    assert series.load("Phim Hay", "vi")["people"][0]["address"] == "xưng tôi"
+    series.learn("Phim Hay", "vi", {"people": [{"name": "lan", "address": "xưng con"}, {"name": "Minh"}]})
+    known = series.load("Phim Hay", "vi")
+    assert [p["name"] for p in known["people"]] == ["Lan", "Minh"] and known["people"][0]["address"] == "xưng tôi"
+    assert known["glossary"] == [{"source": "Gate", "target": "Cổng"}] and series.load("Phim Hay", "en") == {}
+
+
+def test_extra_checks_mark_lines_and_never_stop_the_job(tmp_path, monkeypatch):
+    for name in ("SONGS", "SHOTS", "CROSS_CHECK"):
+        monkeypatch.setenv(name, "1")
+    monkeypatch.setattr(media, "extract_audio", lambda source, out: out.write_bytes(b""))
+    monkeypatch.setattr(transcribe, "load_wav", lambda path: numpy.zeros(16000))
+    monkeypatch.setattr(song, "sung", lambda sound, cues: {0})
+    monkeypatch.setattr(parakeet, "disagree", lambda sound, cues: {1})
+
+    def broken(source):
+        raise OSError("hỏng")
+
+    monkeypatch.setattr(shots, "cuts", broken)
+    cues = [{"start": i, "end": i + 1, "text": f"câu {i}"} for i in range(3)]
+    pipeline._inspect(Path("a.mp4"), tmp_path, cues, {"width": 640}, {"model": "large-v3-turbo", "language": "en"}, False)
+    assert list(doubt.reasons(cues)) == [0, 1]
+
+
+def test_intel_chip_is_optional(monkeypatch, tmp_path):
+    assert intel.encoder("large-v3-turbo") is None  # đã tắt
+    monkeypatch.setenv("WHISPER_INTEL", "1")
+    assert intel.encoder("small") is None
+    monkeypatch.setattr(intel, "_device", lambda: "Intel X")
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *a, **k: (_ for _ in ()).throw(OSError("mất mạng")))
+    assert intel.encoder("large-v3-turbo") is None  # không tải được thì dùng CPU chứ không hỏng
+
+
+def test_old_jobs_keep_edits_after_the_speaker_model_changed(tmp_path, monkeypatch):
+    path = tmp_path / "a.mp4"
+    path.write_bytes(b"x")
+    monkeypatch.setattr(media, "probe", lambda p: {"duration": 9, "width": 0, "height": 0, "audio": True, "subs": []})
+    folder = tmp_path / "job"
+    folder.mkdir()
+    old = {"model": transcribe.DEFAULT, "asked": "", "speakers": -1, "music": False, "language": "en", "cues": [{"text": "đã sửa"}]}
+    pipeline.write_json(folder / "cues.json", old)
+    assert pipeline.load_cues(path, folder, speakers=-1)[0] == [{"text": "đã sửa"}]
+
+
+def test_intel_graphics_is_off_by_default(monkeypatch):
+    pytest.importorskip("openvino")  # chỉ cài trên Windows
+    monkeypatch.delenv("WHISPER_INTEL")
+    monkeypatch.setattr("openvino.Core", lambda: pytest.fail("chưa bật thì không được đụng tới chip"))
+    assert intel._device() == ""
+    assert next(row[3] for _, rows in settings.GROUPS for row in rows if row[0] == "WHISPER_INTEL") == "0"

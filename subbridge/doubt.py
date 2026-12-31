@@ -26,6 +26,10 @@ def reasons(cues: list[dict]) -> dict[int, str]:
             out[i] = "câu máy hay tự bịa khi im lặng hoặc có nhạc"
         elif cue.get("sure") is not None and (cue["sure"][0] < LOW or cue["sure"][1] < WORST):
             out[i] = "máy nghe không chắc"
+        elif cue.get("song"):
+            out[i] = "chỗ này nghe như nhạc hoặc bài hát"
+        elif cue.get("differs"):
+            out[i] = "hai model nghe ra khác nhau"
     first = 0
     for i in range(1, len(cues) + 1):
         if i < len(cues) and said[i] and said[i] == said[first]:

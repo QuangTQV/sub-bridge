@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import urlopen
 
-from . import config, desktop, dub, extension, fetch, i18n, live, llm, pipeline, settings, stop, subtitles
+from . import config, desktop, dub, extension, fetch, i18n, live, llm, pipeline, series, settings, stop, subtitles
 from .i18n import fill, tr
 from .words import EN
 
@@ -39,6 +39,7 @@ HOME = """<h1>SubBridge</h1><p><a href="/settings">[[Cài đặt]]</a></p>
 <p><label>[[Văn phong]] <select name="style"><option value="natural">[[Tự nhiên]]</option><option value="engaging">[[Cuốn hút]]</option><option value="formal">[[Trang trọng]]</option></select></label>
 <label>[[Kiểu chữ]] <select name="look"><option value="clean">[[Gọn]]</option><option value="bold">[[Đậm vàng]]</option><option value="box">[[Nền hộp]]</option><option value="karaoke">[[Sáng từng chữ (tiếng gốc)]]</option><option value="saved">[[Kiểu đã lưu]]</option></select></label></p>
 <p><textarea name="note" rows="2" style="width:100%" placeholder="[[Bối cảnh, xưng hô, tên riêng, thuật ngữ (không bắt buộc)]]"></textarea></p>
+<p><label>[[Bộ phim nhiều tập]] <input name="series" list="shows" maxlength="100" placeholder="[[tên phim, để tập sau giữ nhân vật và xưng hô]]" size="44"></label></p>
 <p><label><input type="checkbox" name="speakers"> [[Phân biệt người nói]]</label>
 <label>[[Số người]] <input name="people" type="number" min="1" max="20" placeholder="[[tự đoán]]" size="6"></label>
 <label><input type="checkbox" name="review"> [[AI soát lại bản dịch]]</label></p>
@@ -156,7 +157,8 @@ def settings_page() -> bytes:
 def home() -> bytes:
     items = "".join(f'<li><a href="/job/{j["id"]}">{escape(j["name"])}</a> · {escape(j["language"])} → {escape(j["to"] or tr("giữ nguyên"))}</li>'
                     for j in jobs())
-    return page(fill(HOME) + (f"<h2>{tr('Đã làm')}</h2><ul>{items}</ul>" if items else ""))
+    shows = "".join(f'<option value="{escape(name)}">' for name in series.names())
+    return page(fill(HOME) + f'<datalist id="shows">{shows}</datalist>' + (f"<h2>{tr('Đã làm')}</h2><ul>{items}</ul>" if items else ""))
 
 
 HEADS = {"people": ("Người trong video", ("Tên", "Nhãn (S1, S2…)", "Vai trò, quan hệ", "Xưng và gọi", "Giọng (nam, nữ)")),
@@ -593,7 +595,8 @@ class Handler(BaseHTTPRequestHandler):
                                  bool(options.get("bilingual")), bool(options.get("fix")), options.get("look", "clean"),
                                  bool(options.get("burn")), speakers, bool(options.get("review")), bool(options.get("music")),
                                  bool(options.get("vision")), options.get("dub", ""),
-                                 "auto" if options.get("track") else "", bool(options.get("soft")))["id"]
+                                 "auto" if options.get("track") else "", bool(options.get("soft")),
+                                 options.get("series", "").strip()[:100])["id"]
             if link:  # để tiện ích trình duyệt tìm thấy khi mở lại trang video
                 extension.remember(extension.canonical(link), made)
             return made

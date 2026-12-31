@@ -9,7 +9,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, doubt, dub, llm, media, segment, separate, speakers as voices, subtitles, transcribe, translate
+from . import config, doubt, dub, llm, media, parakeet, segment, separate, series, shots, song, speakers as voices, subtitles, transcribe, translate
 
 log = logging.getLogger("subbridge.pipeline")
 SUBTITLE_FILES = (".srt", ".vtt")
@@ -81,7 +81,10 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
     if found and speakers:
         raise RuntimeError("Dùng phụ đề có sẵn thì chưa phân biệt được người nói, hãy bỏ một trong hai")
     wanted = {"model": model, "asked": language, "speakers": speakers, "music": music, "track": found["stream"] if found else 0}
-    if saved and all((saved.get(k) or 0) == (v or 0) for k, v in wanted.items()):
+    if speakers:
+        wanted["voices"] = voices.engine(speakers)
+    # Job làm từ bản cũ không ghi model phân biệt người nói: giữ nguyên để không mất dòng người dùng đã sửa.
+    if saved and all((saved.get(k, v if k == "voices" else 0) or 0) == (v or 0) for k, v in wanted.items()):
         return saved["cues"], saved["language"], info
     if found:
         log.info("Dùng phụ đề có sẵn trong file (%s)", found["language"] or "không ghi tiếng")
@@ -129,11 +132,46 @@ def load_cues(source: Path, folder: Path, language: str = "", speakers: int = 0,
     words = segment.rejoin(heard["words"])
     if turns:
         words = voices.assign(words, turns.result())
-    audio.unlink(missing_ok=True)
     cues = segment.segment(words)
     if not cues:
         raise RuntimeError("Không nghe thấy lời nói nào trong file")
+    _inspect(source, folder, cues, info, heard, music)
+    audio.unlink(missing_ok=True)
     return _replace_cues(folder, cues, {"language": heard["language"], **wanted}), heard["language"], info
+
+
+def _inspect(source: Path, folder: Path, cues: list[dict], info: dict, heard: dict, music: bool) -> None:
+    """Đánh dấu dòng đáng ngờ và khớp phụ đề với chỗ chuyển cảnh. Đều là phần thêm, hỏng thì bỏ qua chứ không dừng cả video."""
+    def sound():
+        audio = folder / "audio.wav"
+        if not audio.exists():
+            (separate.vocals if music else media.extract_audio)(source, audio)
+        return transcribe.load_wav(audio)
+
+    def mark(key: str, found: set[int]) -> None:
+        for i in found:
+            cues[i][key] = True
+
+    def songs() -> None:
+        if config.get("SONGS", "1") != "0" and not music:  # đã tách nhạc ra thì không còn gì để nhận
+            log.info("Đang tìm đoạn nhạc và bài hát")
+            mark("song", song.sung(sound(), cues))
+
+    def second() -> None:
+        if config.get("CROSS_CHECK", "0") == "1" and heard["model"] != parakeet.NAME and parakeet.knows(heard["language"]):
+            log.info("Model thứ hai đang nghe đối chứng")
+            mark("differs", parakeet.disagree(sound(), cues))
+
+    def cut() -> None:
+        if config.get("SHOTS", "1") != "0" and info["width"]:
+            log.info("Đang khớp phụ đề với chỗ chuyển cảnh")
+            shots.snap(cues, shots.cuts(source))
+
+    for step in (songs, second, cut):
+        try:
+            step()
+        except Exception as error:
+            log.warning("Bỏ qua một bước kiểm tra: %s", str(error)[:200])
 
 
 def _replace_cues(folder: Path, cues: list[dict], about: dict) -> list[dict]:
@@ -176,7 +214,7 @@ def _overlay(cues: list[dict], lines: list, kept: dict) -> list[str]:
     return out
 
 
-def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, review: bool, see=None) -> list[str]:
+def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, review: bool, see=None, show: str = "") -> list[str]:
     saved_path = folder / f"lines-{tag(to)}.json"
     saved = read_json(saved_path, {})
     kept = saved.get("kept", {})
@@ -197,7 +235,7 @@ def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, r
         # Hồ sơ người dùng đã sửa thì không để AI lập lại đè lên.
         if not context or (not context.get("edited") and context.get("for") != [to, note]):
             log.info("AI đang đọc cả video để nắm ngữ cảnh")
-            context = {"for": [to, note], "data": clean_profile(translate.analyze(cues, to, note))}
+            context = {"for": [to, note], "data": clean_profile(translate.analyze(cues, to, note, series.load(show, to) if show else None))}
         write_json(context_path, context)
         lines = translate.translate(cues, to, style, note, context["data"], lines, keep, see)
         missing = [i for i, line in enumerate(lines) if line is None and str(i) not in kept]  # dòng vừa tách, gộp, thêm hoặc sửa câu gốc
@@ -213,6 +251,8 @@ def _translate(folder: Path, cues: list[dict], to: str, style: str, note: str, r
         lines = translate.shorten(cues, lines, to)
         lines = _overlay(cues, lines, kept)
         keep(lines, complete=True)
+        if show:
+            series.learn(show, to, clean_profile(context["data"]), bool(context.get("edited")))
     return _overlay(cues, lines, kept)
 
 
@@ -231,7 +271,7 @@ def retranslate(ident: str, profile: dict, review: bool = False) -> list[str]:
         write_json(folder / f"context-{tag(to)}.json", {"for": [to, saved["note"]], "data": profile, "edited": True})
         write_json(saved_path, {**saved, "lines": [], "complete": False, "reviewed": False})
     _translate(folder, cues, to, saved["style"], saved["note"], review or saved.get("reviewed", False),
-               _eyes(Path(data["source"]), data["info"], cues) if saved.get("vision") else None)
+               _eyes(Path(data["source"]), data["info"], cues) if saved.get("vision") else None, data.get("series", ""))
     return export(ident)
 
 
@@ -244,10 +284,11 @@ def _eyes(source: Path, info: dict, cues: list[dict]):
 
 def make(source: Path, to: str = "", source_language: str = "", style: str = "natural", note: str = "",
          bilingual: bool = False, fix: bool = False, look: str = "clean", burn: bool = False, speakers: int = 0,
-         review: bool = False, music: bool = False, vision: bool = False, voice: str = "", track: str = "", soft: bool = False) -> dict:
+         review: bool = False, music: bool = False, vision: bool = False, voice: str = "", track: str = "", soft: bool = False, show: str = "") -> dict:
     """Trả về {id, language, files, warnings}. `to` rỗng thì chỉ tạo phụ đề tiếng gốc.
     vision: cho AI xem hình những câu khó hiểu. voice: "over" (thuyết minh) hoặc "replace" (thay hẳn giọng gốc).
-    track: "auto" hoặc mã tiếng để dùng phụ đề có sẵn trong file. soft: xuất thêm MKV có phụ đề bật tắt được."""
+    track: "auto" hoặc mã tiếng để dùng phụ đề có sẵn trong file. soft: xuất thêm MKV có phụ đề bật tắt được.
+    show: tên bộ phim, để các tập dùng chung nhân vật, xưng hô và thuật ngữ."""
     if voice and not to:
         raise RuntimeError("Lồng tiếng cần chọn ngôn ngữ đích")
     if voice and Path(source).suffix.lower() in SUBTITLE_FILES:
@@ -260,7 +301,7 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
     cues, language, info = load_cues(source, folder, source_language, speakers, music, track)
     lines = None
     if to:
-        lines = _translate(folder, cues, to, style, note, review, _eyes(source, info, cues) if vision else None)
+        lines = _translate(folder, cues, to, style, note, review, _eyes(source, info, cues) if vision else None, show)
     elif fix:
         fixed_path = folder / "fixed.json"
         fixed = read_json(fixed_path)
@@ -279,7 +320,7 @@ def make(source: Path, to: str = "", source_language: str = "", style: str = "na
         custom = old.get("custom") if old.get("look") == look else None
     project = {**{k: old[k] for k in ("voices", "bed") if k in old}, "custom": custom or {},
                "id": ident, "name": source.stem, "source": str(source.resolve()), "to": to, "language": language,
-               "bilingual": bilingual, "look": look, "info": info, "files": []}
+               "bilingual": bilingual, "look": look, "info": info, "files": [], "series": show}
     write_json(folder / "project.json", project)
     files = export(ident)
     if soft:

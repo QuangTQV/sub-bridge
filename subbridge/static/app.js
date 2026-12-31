@@ -85,7 +85,7 @@ if (form) form.onsubmit = e => {
   const f = form.file.files[0], link = f ? "" : form.link.value.trim();
   if (!f && !link) { say("Hãy chọn file hoặc dán link."); return; }
   const q = new URLSearchParams({name: f ? f.name : "", link});
-  for (const k of ["to", "source", "style", "look", "note", "dub"]) q.set(k, form[k].value);
+  for (const k of ["to", "source", "style", "look", "note", "series", "dub"]) q.set(k, form[k].value);
   if (form.speakers.checked) q.set("speakers", form.people.value || "-1");
   for (const k of ["bilingual", "fix", "burn", "review", "music", "vision", "track", "soft"]) if (form[k].checked) q.set(k, "1");
   const x = new XMLHttpRequest();
@@ -109,18 +109,34 @@ if (settings) {
         const all = f.kind === "switch" ? [["1", tr("Bật")], ["0", tr("Tắt")]] : f.choices.map(c => [c, c]);
         input = make("select", {}, ...all.map(([v, t]) => new Option(t, v)));
         input.value = f.value || f.default;
+      } else if (f.kind === "pick") {
+        const own = f.value && !f.choices.some(c => c.value === f.value);
+        input = make("select", {}, ...f.choices.map(c => new Option(c.name, c.value)), ...(own ? [new Option(f.value, f.value)] : []), new Option(tr("Khác…"), "\0"));
+        input.value = f.value || f.default;
       } else {
         input = make("input", {type: f.kind === "key" ? "password" : "text", value: f.value, autocomplete: f.kind === "key" ? "new-password" : "off",
           placeholder: f.kind === "key" ? (f.set ? tr("đã có, nhập khóa mới để thay") : tr("chưa có")) : f.default});
       }
       input.id = f.key;
+      const about = make("div", {className: "help", textContent: f.help});
+      const explain = () => { if (f.kind === "pick") about.textContent = [(f.choices.find(c => c.value === input.value) || {}).about, f.help].filter(Boolean).join(" "); };
+      explain();
+      if (f.kind === "pick") input.addEventListener("change", () => {
+        if (input.value === "\0") {
+          const name = (prompt(tr("Tên model trên Hugging Face hoặc thư mục trên máy")) || "").trim();
+          if (name) input.add(new Option(name, name), input.length - 1);
+          input.value = name || f.value || f.default;
+          changed[f.key] = input.value;
+        }
+        explain();
+      });
       input.onchange = () => { changed[f.key] = input.value; if (f.kind === "key" && !input.value) delete changed[f.key]; };
       const cell = make("div", {}, input);
       if (f.kind !== "key") input.style.width = "100%";
       else if (f.set) cell.append(" ", make("button", {type: "button", textContent: tr("Xóa khóa"), onclick: () => {
         changed[f.key] = ""; input.value = ""; input.placeholder = tr("sẽ xóa khi bấm Lưu"); }}));
       const label = make("label", {textContent: f.label, htmlFor: f.key});
-      box.append(make("div", {className: "field"}, label, cell, ...(f.help ? [make("div", {className: "help", textContent: f.help})] : [])));
+      box.append(make("div", {className: "field"}, label, cell, ...(f.help || f.kind === "pick" ? [about] : [])));
     }
     settings.append(box);
   }

@@ -36,6 +36,7 @@ def main() -> None:
     make.add_argument("--embedded", nargs="?", const="auto", default="", metavar="TIẾNG",
                       help="dùng phụ đề có sẵn trong file thay vì nghe, ví dụ --embedded eng")
     make.add_argument("--soft", action="store_true", help="xuất thêm MKV có phụ đề bật tắt được (nhanh, không nén lại)")
+    make.add_argument("--series", default="", metavar="TÊN", help="tên bộ phim nhiều tập, để tập sau giữ nhân vật, xưng hô, thuật ngữ của tập trước")
     score = sub.add_parser("eval", help="chấm phụ đề máy làm so với phụ đề chuẩn")
     score.add_argument("made", help="phụ đề cần chấm (.srt, .vtt)")
     score.add_argument("reference", help="phụ đề chuẩn do người làm, cùng ngôn ngữ")
@@ -67,7 +68,7 @@ def main() -> None:
             result = pipeline.make(source, args.to, args.source_language, args.style, args.note, args.bilingual,
                                    args.fix, args.look, args.burn,
                                    args.num_speakers or (-1 if args.speakers else 0), args.review, args.music, args.vision, args.dub,
-                                   args.embedded, args.soft)
+                                   args.embedded, args.soft, args.series.strip())
         except (RuntimeError, OSError, ValueError) as error:
             print(f"{source.name}: {error}", file=sys.stderr)
             failed += 1

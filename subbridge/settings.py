@@ -6,6 +6,26 @@ from . import config, llm
 from .i18n import tr
 
 KEY, NUMBER, SWITCH, TEXT = "key", "number", "switch", "text"
+# Danh sách model có sẵn, vẫn nhập được tên khác: [(giá trị, tên, mạnh và yếu)]. Số đo là trên máy 4 nhân, xem README.
+HEARING = [
+    ("large-v3-turbo", "Whisper large-v3-turbo (nên dùng)", "Cân bằng nhất: gần 100 thứ tiếng, nghe được cả phim ồn. Nhanh hơn khoảng 2 lần nếu bật chip đồ họa Intel."),
+    ("parakeet-v3", "Parakeet v3 (nhanh nhất)", "Nhanh gấp 4-5 lần, đúng ngang Whisper khi tiếng rõ, kém hơn khi nhạc to hoặc ồn. Chỉ 25 thứ tiếng châu Âu, không có tiếng Việt, và phải ghi tiếng gốc khi tạo; nếu không sẽ dùng Whisper."),
+    ("large-v3", "Whisper large-v3 (kỹ nhất)", "Bản đầy đủ, chậm hơn nhiều. Có thể giúp với tiếng ít phổ biến."),
+    ("small", "Whisper small (nhẹ)", "Cho máy yếu, ít RAM. Sai nhiều hơn rõ rệt."),
+]
+VIETNAMESE = [
+    ("", "Dùng model nghe chung", ""),
+    ("kiendt/PhoWhisper-large-ct2", "PhoWhisper large (đúng nhất cho tiếng Việt)", "Sai 7,9% chữ so với 10,6% của Whisper turbo trong mẫu thử, nhưng chậm gấp đôi và tải khoảng 3 GB. Dùng khi ghi tiếng gốc là vi."),
+]
+LIVE = [
+    ("small", "Whisper small (nên dùng)", "Đủ nhanh để theo kịp video trên máy thường."),
+    ("base", "Whisper base (nhanh hơn)", "Cho máy yếu, nghe kém hơn."),
+    ("large-v3-turbo", "Whisper large-v3-turbo (đúng hơn)", "Cần máy mạnh, nếu không phụ đề sẽ trễ dần."),
+]
+SPEAKERS = [
+    ("nemotron", "Nemotron-3 (nên dùng)", "Đúng và nhanh nhất: phim thử ra 6-7 giọng thay vì 22. Tối đa 8 người."),
+    ("titanet", "Pyannote + TitaNet (đông người)", "Không giới hạn số người, nhưng hay tách một người thành nhiều giọng khi phim ồn."),
+]
 SERVICES = "Dịch vụ AI qua API"
 
 # (nhóm, [(biến, nhãn, kiểu hoặc danh sách lựa chọn, mặc định, giải thích)])
@@ -27,17 +47,22 @@ GROUPS = [
         ("CUSTOM_MODEL", "Dịch vụ khác: model", TEXT, "", ""),
     ]),
     ("Nghe lời thoại", [
-        ("WHISPER_MODEL", "Model nghe", TEXT, "large-v3-turbo", "small: nhanh, kém hơn. large-v3: chậm, kỹ hơn. Đổi model thì video chạy lại sẽ nghe lại từ đầu và mất các dòng đã sửa."),
-        ("WHISPER_MODEL_VI", "Model riêng cho tiếng Việt", TEXT, "", "Ví dụ kiendt/PhoWhisper-large-ct2 (tải khoảng 3 GB), dùng khi chọn tiếng gốc là vi"),
+        ("WHISPER_MODEL", "Model nghe", HEARING, "large-v3-turbo", "Đổi model thì video chạy lại sẽ nghe lại từ đầu và mất các dòng đã sửa."),
+        ("WHISPER_MODEL_VI", "Model riêng cho tiếng Việt", VIETNAMESE, "", ""),
         ("WHISPER_DEVICE", "Chạy trên", ("auto", "cpu", "cuda"), "auto", ""),
+        ("WHISPER_INTEL", "Dùng chip đồ họa Intel để nghe nhanh hơn", SWITCH, "0", "Nhanh hơn khoảng 2 lần, hợp với video tiếng rõ. Phim ồn nên để tắt vì có thể sai nhiều hơn. Chỉ với large-v3-turbo, tải thêm 650 MB ở lần đầu"),
         ("WHISPER_COMPUTE", "Kiểu tính", ("int8", "int8_float16", "float16", "float32"), "int8", ""),
         ("WHISPER_PROMPT", "Gợi ý tên riêng", TEXT, "", "Ví dụ: Lan, Tanaka, SubBridge"),
-        ("LIVE_MODEL", "Model cho phụ đề trực tiếp", TEXT, "small", "Dùng khi tiện ích trình duyệt nghe tab đang phát. base nhanh hơn nhưng kém hơn"),
+        ("LIVE_MODEL", "Model cho phụ đề trực tiếp", LIVE, "small", "Dùng khi tiện ích trình duyệt nghe tab đang phát."),
         ("RESCUE", "Tìm lời bị nhạc, tiếng động che", SWITCH, "1", "Tắt thì nghe nhanh hơn"),
+        ("SONGS", "Đánh dấu dòng nghe như nhạc, bài hát", SWITCH, "1", "Chỉ tô vàng để bạn xem lại, không tự xóa"),
+        ("CROSS_CHECK", "Kiểm chéo bằng model Parakeet", SWITCH, "0", "Đánh dấu dòng mà hai model nghe khác nhau. Chỉ với 25 thứ tiếng châu Âu, tải thêm 460 MB"),
+        ("SHOTS", "Khớp phụ đề với chỗ chuyển cảnh", SWITCH, "1", "Để chữ không vương sang cảnh sau"),
         ("PUNCTUATE", "AI thêm dấu câu và chọn chỗ ngắt", SWITCH, "1", "Có gửi lời thoại tới nguồn AI"),
     ]),
     ("Người nói", [
-        ("SPEAKER_THRESHOLD", "Ngưỡng gom giọng", NUMBER, "0.7", "Từ 0,1 đến 1,5. Cao hơn thì ra ít người hơn"),
+        ("SPEAKER_ENGINE", "Model phân biệt người nói", SPEAKERS, "nemotron", "Đổi model thì video chạy lại sẽ được chia lại từ đầu và mất các dòng đã sửa."),
+        ("SPEAKER_THRESHOLD", "Ngưỡng gom giọng", NUMBER, "0.7", "Chỉ cho Pyannote + TitaNet. Từ 0,1 đến 1,5. Cao hơn thì ra ít người hơn"),
     ]),
     ("Lồng tiếng", [
         ("DUB_ENGINE", "Nguồn giọng", ("edge", "openai", "piper"), "edge", "edge: trực tuyến, miễn phí, không chính thức. openai: cần khóa. piper: chạy trên máy"),
@@ -53,7 +78,8 @@ FIELDS = {field[0]: field for _, fields in GROUPS for field in fields}
 def current() -> list[dict]:
     """Cho trang web. Khóa chỉ báo có hay chưa, không bao giờ gửi nội dung."""
     return [{"title": tr(title), "folded": title == SERVICES and not any(os.environ.get(f[0]) for f in fields), "fields": [
-        {"key": key, "label": tr(label), "kind": kind if isinstance(kind, str) else "choice", "choices": kind if isinstance(kind, tuple) else [],
+        {"key": key, "label": tr(label), "kind": kind if isinstance(kind, str) else "pick" if isinstance(kind, list) else "choice",
+         "choices": [{"value": value, "name": tr(name), "about": tr(about)} for value, name, about in kind] if isinstance(kind, list) else kind if isinstance(kind, tuple) else [],
          "default": default, "help": tr(note), "set": bool(os.environ.get(key)),
          "value": "" if kind == KEY else os.environ.get(key, "")}
         for key, label, kind, default, note in fields]} for title, fields in GROUPS]

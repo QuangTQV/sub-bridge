@@ -6,13 +6,14 @@ from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, nemotron
 from .segment import sentence_end
 
 log = logging.getLogger("subbridge.speakers")
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 SEGMENTATION = "sherpa-onnx-pyannote-segmentation-3-0"
 EMBEDDING = "nemo_en_titanet_small.onnx"
+NEMOTRON = "sherpa-onnx-nemotron-3-diarization-int8-2026-12-21"
 SLIVER = 0.8  # mẩu đổi người ngắn hơn mức này giữa câu coi là nhận sai
 BREATH = 0.3  # nghỉ dài hơn thì coi là có thể đổi lượt
 NEAR = 0.5  # từ rơi vào khoảng hở thì gán cho đoạn nói gần nhất trong tầm này (giây)
@@ -45,8 +46,29 @@ def models() -> tuple[Path, Path]:
     return segmentation, embedding
 
 
+def engine(count: int = -1) -> str:
+    """nemotron: đúng nhất, tối đa 8 người. titanet: không giới hạn số người."""
+    return "titanet" if count > nemotron.SPEAKERS or config.get("SPEAKER_ENGINE", "nemotron") == "titanet" else "nemotron"
+
+
+def _nemotron() -> Path:
+    folder = config.data_dir() / "models" / "speakers"
+    path = folder / NEMOTRON / "nemotron-3-diarization.int8.onnx"
+    if not path.exists():
+        log.info("Đang tải model phân biệt người nói (68 MB, chỉ lần đầu)")
+        folder.mkdir(parents=True, exist_ok=True)
+        archive = folder / "nemotron.tar.bz2"
+        _download(f"{RELEASES}/speaker-segmentation-models/{NEMOTRON}.tar.bz2", archive)
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(folder, filter="data")
+        archive.unlink()
+    return path
+
+
 def turns(audio, count: int = -1) -> list[tuple[float, float, int]]:
     """audio: mảng float32 16 kHz. count = -1 để tự đoán số người. Trả [(bắt đầu, kết thúc, người)]."""
+    if engine(count) == "nemotron":
+        return nemotron.turns(audio, _nemotron(), count)
     import sherpa_onnx
 
     segmentation, embedding = models()

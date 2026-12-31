@@ -5,6 +5,11 @@
 - **Docker:** `docker compose up -d` runs SubBridge on any computer that has Docker. Settings, models and subtitles are kept in a volume.
 - **Faster, simpler install:** setup now uses uv with locked package versions. On Windows, Python no longer has to be installed first.
 - **Faster processing:** subtitles are burned in with the Intel graphics chip when available, independent AI requests such as review run three at a time, and speakers are told apart while the AI restores punctuation. Translation itself still runs in order, so each batch sees the lines before it.
+- **Better speaker detection:** the new default model, Nemotron-3, found 6 to 7 voices instead of 22 in our test film (about 6 characters) and is almost twice as fast.
+- **Optional transcription on Intel graphics (`WHISPER_INTEL=1`):** 2.4 times faster on 12 minutes of clear Vietnamese speech, with about the same accuracy. It is off by default because a noisy film may get more errors.
+- **Choose your models** in Settings, with the strengths of each one: Whisper, the very fast Parakeet, PhoWhisper for Vietnamese, and two speaker models.
+- **Series:** episodes with the same series name share characters, forms of address and terminology.
+- **Cleaner subtitles:** edges move to nearby shot changes, and lines that sound like music are marked for review. Optionally, a second model checks the transcription.
 
 ## 1.1.0
 

@@ -233,6 +233,7 @@ Results are saved next to the source file. Running the same file again reuses fi
 | `--note` | Background, forms of address, names, terminology |
 | `--bilingual` | Include the original line |
 | `--speakers` | Tell speakers apart |
+| `--series` | Series name, so later episodes keep names, forms of address and terms |
 | `--num-speakers` | Number of speakers, if you know it |
 | `--review` | Have the AI review the translation once more |
 | `--fix` | Have the AI correct misheard words in the original subtitles (when not translating) |
@@ -340,20 +341,41 @@ For assistants such as Antigravity CLI or Grok, set for example `AI_COMMAND=agy 
 
 Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is needed, a panel shows the prompt: press **ChatGPT**, **Claude**, **Gemini** or **DeepSeek** to copy it and open that site (or copy it for any other app), paste and send it there, copy the whole answer, then press **Dán và gửi** (*Paste and send*). SubBridge checks the format before accepting it. A short video takes about two rounds, plus one for every 100 further lines. To keep the number of rounds low, this mode skips AI punctuation and the shortening of long lines. It is not available for live subtitles, word lookup or the command line. You can also put `chat` last, as a fallback when every other provider fails.
 
+### Choosing models
+
+Each model is best at something. Pick them in **Cài đặt** (*Settings*), which shows the strengths of each one, or in `.env`:
+
+| Task | Model | Strength | Weakness |
+| --- | --- | --- | --- |
+| Transcription (`WHISPER_MODEL`) | `large-v3-turbo` (default) | Best balance; nearly 100 languages, copes with noise | |
+| | `parakeet-v3` | 4 to 5 times faster, equally accurate on clear speech | Worse with noise; 25 European languages, and you must give the source language (otherwise Whisper is used) |
+| | `large-v3` | The full Whisper model | Much slower |
+| | `small` | Light | Clearly more mistakes |
+| Vietnamese (`WHISPER_MODEL_VI`) | `kiendt/PhoWhisper-large-ct2` | 7.9% word errors against 10.6% on a 114-second sample | Twice as slow, 3 GB |
+| Speakers (`SPEAKER_ENGINE`) | `nemotron` (default) | Most accurate and fastest in our tests | Up to 8 people |
+| | `titanet` | Any number of people; used automatically with `--num-speakers` above 8 | Often splits one person into several voices in noisy films |
+
+**Intel graphics (off by default).** With `WHISPER_INTEL=1` on Windows computers with Intel graphics, `large-v3-turbo` runs its heaviest step on that chip. On 12 minutes of Vietnamese speech (1,596 words, 4-core i5-1135G7), transcription took 178 seconds instead of 436, with 11.3% word errors against 11.5% on the CPU. SubBridge tests the chip once in a separate process and goes back to the CPU if it isn't suitable. This downloads another 650 MB. Use it for clear speech: in repeated tests on a noisy film, errors were 23.7–28.9% with Intel graphics and 20.4–25.6% on the CPU. The ranges overlap, so the difference isn't certain.
+
 ### Other settings
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `WHISPER_MODEL` | `large-v3-turbo` | `small` is faster but less accurate; `large-v3` is slower and more thorough |
+| `WHISPER_MODEL` | `large-v3-turbo` | See [Choosing models](#choosing-models) |
+| `WHISPER_INTEL` | `0` | `1` transcribes with Intel graphics when suitable: faster, best for clear speech |
 | `WHISPER_DEVICE` | `auto` | Device used for speech recognition |
 | `WHISPER_COMPUTE` | `int8` | Model compute type |
 | `WHISPER_PROMPT` | empty | Names to help the recognizer |
 | `WHISPER_MODEL_VI`, `WHISPER_MODEL_JA`... | empty | A model for one source language, used together with `--from` |
-| `SPEAKER_THRESHOLD` | `0.7` | Voice grouping threshold; higher means fewer speakers |
+| `SPEAKER_ENGINE` | `nemotron` | See [Choosing models](#choosing-models) |
+| `SPEAKER_THRESHOLD` | `0.7` | Voice grouping threshold for `titanet`; higher means fewer speakers |
 | `PUNCTUATE` | `1` | AI adds missing punctuation and picks break points in long sentences; `0` turns it off |
 | `DUB_ENGINE` | `edge` | Voice provider: `edge`, `openai`, or `piper` (runs locally) |
 | `DUB_VOICE` | empty | Default voice; for `piper`, the path to an `.onnx` file |
 | `RESCUE` | `1` | Look for speech buried under music and noise; `0` turns it off for speed |
+| `SONGS` | `1` | Mark lines that sound like music or songs, for you to review |
+| `CROSS_CHECK` | `0` | `1` lets Parakeet listen again and marks lines the two models hear differently. On our test film it found 4 of 8 wrong lines and wrongly marked 3. 25 European languages, downloads 460 MB |
+| `SHOTS` | `1` | Move subtitle edges to nearby shot changes, never while someone is still speaking. Lines out of step with a shot change fell from 28 to 10 of 68 on our test film |
 | `HARDWARE_VIDEO` | `1` | Burn subtitles in with the Intel graphics chip when there is one. In tests it was about twice as fast with equal picture quality, but files were about 25% larger; `0` always uses the CPU |
 | `LIVE_MODEL` | `small` | Speech model for the extension's live subtitles; `base` is faster but less accurate |
 | `FONT` | `Segoe UI` | Font for burned-in subtitles |
@@ -361,7 +383,9 @@ Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is n
 
 ## Difficult videos
 
-**Several speakers.** Use `--speakers`, and add `--num-speakers` if you know how many there are. This runs locally and downloads about 47 MB the first time. Speaker labels are guesses: similar voices, overlapping speech and very short lines are easily misassigned. In films, one person is often split across several labels. The AI groups them in the profile, for example `S2, S4; possibly S8`, and you can correct it.
+**Several speakers.** Use `--speakers`, and add `--num-speakers` if you know how many there are. This runs locally and downloads about 68 MB the first time. Speaker labels are guesses: similar voices, overlapping speech and very short lines are easily misassigned. If one person is split across several labels, the AI groups them in the profile, for example `S2, S4; possibly S8`, and you can correct it.
+
+**Series.** Give every episode the same series name (`--series "Name"`, or the **Bộ phim nhiều tập** (*Series*) box). Characters, forms of address and terminology are saved after each episode and reused in the next. What you correct in a profile always wins over what the AI writes. These files are in `data/series`.
 
 **Films with music and sound effects.** SubBridge handles these by itself. In noisy stretches that produced no text, it separates the voices to find where someone is speaking, listens to that spot twice (original and separated audio), and keeps the text only when the two agree. Measured on the whole of [Tears of Steel](https://mango.blender.org) (12 minutes, many gunfight scenes) against the official English subtitles:
 
@@ -371,7 +395,7 @@ Set `LLM_CHAIN=chat` and create subtitles in the web interface. When the AI is n
 | Subtitles starting on time (±0.5 s) | 40.8% | 57.9% |
 | Number of subtitles (official file has 76) | 52 | 68 |
 
-The remaining errors include shouting, spelling differences (Tom and Thom, ten and 10) and radio chatter missing from the official file. Transcribing this film takes about 8 minutes on an 8-thread CPU. Videos with little noise are barely slower. Turn it off with `RESCUE=0`.
+Results vary from run to run. A later full run with Intel graphics turned on gave 32.0%. The remaining errors include shouting, spelling differences (Tom and Thom, ten and 10) and radio chatter missing from the official file. Transcribing this film took 7 to 8 minutes, most of it spent separating voices. Videos with little noise are barely slower. Turn it off with `RESCUE=0`.
 
 **Music as loud as the voices throughout.** If words are still missing, try `--music` to transcribe the separated voices directly. It sometimes makes results worse, so it is off by default. Error rates on two 25-second clips with music as loud as the voice, compared with a transcription of the clean audio:
 
@@ -427,7 +451,7 @@ The command reports the word error rate, how many subtitles start on time, and h
 | --- | --- |
 | Translation English → Vietnamese, Japanese → Vietnamese, Japanese → English with Claude Code | Run on synthetic speech with one speaker |
 | Vietnamese recognition, re-listening to missed lines | Run on 114 seconds of human speech |
-| Telling speakers apart | Run on synthetic voices and a few short human recordings (2 and 4 people) |
+| Telling speakers apart | Run on synthetic voices, two short human recordings (2 and 4 people, both counted correctly) and one film |
 | Restoring punctuation | Run on English and Chinese |
 | Burned-in, bilingual and word-by-word subtitles | Run for real |
 | Editing the profile and retranslating | Run on a 4-line dialogue |
@@ -436,7 +460,7 @@ The command reports the word error rate, how many subtitles start on time, and h
 | AI looking at frames | Run with Claude Code on one test image; not yet on a film |
 | Breaking long sentences by meaning | Run on one English sentence |
 | Multi-part context for long videos, `openai` and `piper` voices | Automated tests only, or untested |
-| A whole film: recognition, speakers, English → Vietnamese, MKV, voice-over | Run on Tears of Steel (12 minutes). It found 21 voices for about 6 characters, which the AI grouped in the profile |
+| A whole film: recognition, speakers, English → Vietnamese, MKV, voice-over | Run on Tears of Steel (12 minutes). With the current speaker model it found 6 voices for about 6 characters; translation and voice-over were run with the earlier model, which found 21 |
 | Editor, styles, settings | Clicked through in headless Edge on Windows, with a 57-second video and a 2,000-line subtitle file |
 | Downloading from links | Run with one direct file link and one YouTube video |
 | Stop and resume, waveform, desktop shortcut | Run on Windows, waveform in headless Edge. Starting with Windows was not tested with a real sign-in |
@@ -447,6 +471,10 @@ The command reports the word error rate, how many subtitles start on time, and h
 | Browser extension: read aloud | Speech started and the original audio was lowered; nobody has judged how it sounds |
 | Browser extension: right-click menu, keyboard shortcuts | Commands run by simulated events, not by real clicks and key presses |
 | Embedded subtitles | Automated test with MKV only |
+| Intel graphics | Run on one computer (Iris Xe, i5-1135G7, Windows 10) |
+| Parakeet as the main model | Run on one minute of an English film |
+| Series memory | Run with Claude Code on two 4-line episodes: the second kept the forms of address and terms of the first |
+| Marking music | Run on one song clip, two speech clips and one film |
 | Songs with lyrics, videos several hours long | Untested |
 | Gemini CLI, GitHub Copilot CLI, Qwen Code, OpenCode | Run against a fake AI server on Windows: the prompt arrives whole and no tools are offered. Not run with a real account |
 | Copy and paste (`chat`) | Clicked through in headless Edge with a 4-line file and scripted answers |
@@ -475,7 +503,9 @@ python -m pytest -q
 | [transcribe.py](subbridge/transcribe.py) | Speech recognition |
 | [separate.py](subbridge/separate.py) | Separates voices from music |
 | [speakers.py](subbridge/speakers.py) | Tells speakers apart |
-| [segment.py](subbridge/segment.py) | Line breaking and timing |
+| [nemotron.py](subbridge/nemotron.py), [parakeet.py](subbridge/parakeet.py), [intel.py](subbridge/intel.py) | Speaker model, second speech model, Intel graphics |
+| [segment.py](subbridge/segment.py), [shots.py](subbridge/shots.py) | Line breaking, timing, shot changes |
+| [series.py](subbridge/series.py), [song.py](subbridge/song.py) | Memory between episodes, music detection |
 | [translate.py](subbridge/translate.py) | Profile, translation, review |
 | [dub.py](subbridge/dub.py) | Voice selection, speech synthesis, timing |
 | [doubt.py](subbridge/doubt.py) | Finds doubtful lines |
@@ -495,7 +525,7 @@ python -m pytest -q
 
 SubBridge uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper) for speech recognition, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speaker and voice separation, [edge-tts](https://github.com/rany2/edge-tts) for dubbing and [yt-dlp](https://github.com/yt-dlp/yt-dlp) for downloading from links.
 
-Some ideas came from [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans), [VideoLingo](https://github.com/Huanshere/VideoLingo) and [pyvideotrans](https://github.com/jianchang512/pyvideotrans); no code was copied. The full list is in [REFERENCES.md](REFERENCES.md) (in Vietnamese).
+Some ideas came from [whisperX](https://github.com/m-bain/whisperX), [llm-subtrans](https://github.com/machinewrapped/llm-subtrans), [VideoLingo](https://github.com/Huanshere/VideoLingo) and [pyvideotrans](https://github.com/jianchang512/pyvideotrans), [VoxWeave](https://github.com/hali0515/VoxWeave) and [finesub](https://github.com/caca2331/finesub); no code was copied. The voice memory in `nemotron.py` is a Python port of the one in sherpa-onnx (Apache-2.0). The full list is in [REFERENCES.md](REFERENCES.md) (in Vietnamese).
 
 ## License
 

@@ -75,8 +75,8 @@ def _ask_all(system: str, users: list[str], step: str) -> list[dict]:
 PART = 50000  # số ký tự lời thoại mỗi lần đọc
 
 
-def analyze(cues: list[dict], target: str, note: str = "") -> dict:
-    """Đọc cả video trước để thống nhất xưng hô và thuật ngữ."""
+def analyze(cues: list[dict], target: str, note: str = "", series: dict | None = None) -> dict:
+    """Đọc cả video trước để thống nhất xưng hô và thuật ngữ. series: nhân vật, thuật ngữ đã chốt ở các tập trước."""
     text = "\n".join(f"{c['speaker']}: {c['text']}" if c.get("speaker") else c["text"] for c in cues)
     parts, rest = [], text
     size = 20000 if llm.by_hand() else PART  # ô chat thường nhận ngắn hơn API
@@ -96,6 +96,10 @@ def analyze(cues: list[dict], target: str, note: str = "") -> dict:
     profile: dict = {}
     for n, part in enumerate(parts, 1):
         user = f"Ghi chú của người dùng: {note or 'không có'}\n\n"
+        if series:
+            user += (f"Đây là một tập trong bộ phim nhiều tập. Đã chốt ở các tập trước: {json.dumps(series, ensure_ascii=False)}\n"
+                     "Ai hoặc thuật ngữ nào xuất hiện lại trong tập này thì đưa vào hồ sơ với đúng tên, cách xưng hô và cách viết đã chốt; "
+                     "chỉ đổi khi tập này cho thấy quan hệ đã khác. Không đưa vào người không xuất hiện.\n\n")
         if len(parts) > 1:
             log.info("AI đang đọc phần %s/%s để nắm ngữ cảnh", n, len(parts))
             user += (f"Đây là phần {n}/{len(parts)} của lời thoại. Hồ sơ từ các phần trước: "

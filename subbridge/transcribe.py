@@ -4,10 +4,11 @@ import logging
 import wave
 from pathlib import Path
 
-from . import config, evaluate, segment as cutter, separate, stop
+from . import config, evaluate, intel, parakeet, segment as cutter, separate, stop
 
 log = logging.getLogger("subbridge.transcribe")
 RATE = 16000
+DEFAULT = "large-v3-turbo"
 GLUE = 0.8  # quãng lặng giữa các khoảng ghép lại để nghe một lượt
 GUESS = 0.4  # độ tin trung bình thấp hơn mức này thì coi như đoán bừa
 LONG_WORD = 1.2  # máy hay kéo dài một từ để phủ lên câu nó bỏ sót, nên phần dài hơn mức này không tính là đã nghe
@@ -31,7 +32,10 @@ def load_wav(path: Path, start: float = 0, end: float | None = None):
 def model_name(language: str = "") -> str:
     """Biết trước tiếng gốc thì dùng được model riêng cho tiếng đó, ví dụ WHISPER_MODEL_VI."""
     special = config.get(f"WHISPER_MODEL_{language.split('-')[0].upper()}") if language else ""
-    return special or config.get("WHISPER_MODEL", "large-v3-turbo")
+    name = special or config.get("WHISPER_MODEL", DEFAULT)
+    if name == parakeet.NAME and not parakeet.knows(language):  # chưa biết tiếng gì, hoặc tiếng nó không nghe được
+        return DEFAULT
+    return name
 
 
 def parts(audio: Path) -> list[tuple[float, float]]:
@@ -57,12 +61,12 @@ def transcribe(audio: Path, language: str = "", duration: float = 0, saved: dict
     """{language, words: [[chữ, bắt đầu, kết thúc, người nói (chưa biết), độ tin]]}.
     Chữ giữ nguyên khoảng trắng đầu như model trả về. keep(dở dang) được gọi sau mỗi đoạn; đưa lại qua `saved` để làm tiếp.
     source: file gốc, để tìm lời bị nhạc và tiếng động che; bỏ trống thì không tìm."""
-    from faster_whisper import WhisperModel
-
     name = model_name(language)
     log.info("Đang nạp model %s (lần đầu phải tải về)", name)
-    model = WhisperModel(name, device=config.get("WHISPER_DEVICE", "auto"),
-                         compute_type=config.get("WHISPER_COMPUTE", "int8"), download_root=str(config.data_dir() / "models"))
+    if name == parakeet.NAME:
+        return {"language": language, "words": parakeet.hear(parts(audio), lambda start, end: load_wav(audio, start, end))}
+    model = intel.whisper(name, device=config.get("WHISPER_DEVICE", "auto"),
+                          compute_type=config.get("WHISPER_COMPUTE", "int8"), download_root=str(config.data_dir() / "models"))
     pieces = parts(audio)
     done = dict(saved or {"language": "", "words": [], "done": 0})
     for start, end in pieces:

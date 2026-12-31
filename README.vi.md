@@ -232,6 +232,7 @@ Kết quả nằm cạnh file gốc. Chạy lại cùng một file sẽ dùng l�
 | `--note` | Bối cảnh, xưng hô, tên riêng, thuật ngữ |
 | `--bilingual` | Kèm dòng tiếng gốc |
 | `--speakers` | Phân biệt người nói |
+| `--series` | Tên bộ phim, để tập sau giữ tên, xưng hô và thuật ngữ |
 | `--num-speakers` | Số người nói, nếu biết trước |
 | `--review` | AI soát lại bản dịch thêm một lượt |
 | `--fix` | AI soát lỗi nghe nhầm ở phụ đề tiếng gốc (khi không dịch) |
@@ -339,20 +340,41 @@ Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -
 
 Đặt `LLM_CHAIN=chat` rồi tạo phụ đề trên trang web. Khi cần AI, một khung hiện lời nhắc: bấm **ChatGPT**, **Claude**, **Gemini** hoặc **DeepSeek** để vừa chép vừa mở trang đó (hoặc chép sang ứng dụng khác), dán và gửi ở đó, chép trọn câu trả lời, rồi bấm **Dán và gửi**. SubBridge kiểm tra định dạng trước khi nhận. Video ngắn cần khoảng hai lượt, mỗi 100 dòng tiếp theo thêm một lượt. Để đỡ phải dán, chế độ này bỏ bước AI thêm dấu câu và rút gọn dòng dài. Không dùng được cho phụ đề trực tiếp, tra từ và dòng lệnh. Cũng có thể đặt `chat` ở cuối để dự phòng khi mọi nguồn khác lỗi.
 
+### Chọn model
+
+Mỗi model mạnh một việc. Chọn trong **Cài đặt**, nơi ghi rõ điểm mạnh của từng model, hoặc trong `.env`:
+
+| Việc | Model | Mạnh | Yếu |
+| --- | --- | --- | --- |
+| Nghe (`WHISPER_MODEL`) | `large-v3-turbo` (mặc định) | Cân bằng nhất, gần 100 thứ tiếng, chịu được tiếng ồn | |
+| | `parakeet-v3` | Nhanh gấp 4-5 lần, đúng ngang Whisper khi tiếng rõ | Kém khi ồn; chỉ 25 thứ tiếng châu Âu và phải ghi tiếng gốc (nếu không sẽ dùng Whisper) |
+| | `large-v3` | Bản Whisper đầy đủ | Chậm hơn nhiều |
+| | `small` | Nhẹ | Sai nhiều hơn rõ rệt |
+| Tiếng Việt (`WHISPER_MODEL_VI`) | `kiendt/PhoWhisper-large-ct2` | Sai 7,9% chữ so với 10,6% trong mẫu 114 giây | Chậm gấp đôi, 3 GB |
+| Người nói (`SPEAKER_ENGINE`) | `nemotron` (mặc định) | Đúng và nhanh nhất khi thử | Tối đa 8 người |
+| | `titanet` | Không giới hạn số người; tự dùng khi `--num-speakers` lớn hơn 8 | Hay tách một người thành nhiều giọng khi phim ồn |
+
+**Chip đồ họa Intel (mặc định tắt).** Khi đặt `WHISPER_INTEL=1` trên máy Windows có chip này, `large-v3-turbo` chạy bước nặng nhất bằng chip. Với 12 phút giọng Việt (1.596 từ, máy i5-1135G7 4 nhân), bước nghe mất 178 giây thay vì 436, sai 11,3% chữ so với 11,5% khi dùng CPU. SubBridge thử chip một lần trong tiến trình riêng và quay về CPU nếu không hợp. Cần tải thêm 650 MB. Nên dùng cho video tiếng rõ: đo lặp lại trên một phim ồn, chip Intel sai 23,7-28,9% còn CPU sai 20,4-25,6%. Hai khoảng chồng lên nhau nên chưa thể khẳng định.
+
 ### Thiết lập khác
 
 | Biến | Mặc định | Ý nghĩa |
 | --- | --- | --- |
-| `WHISPER_MODEL` | `large-v3-turbo` | `small` nhanh hơn nhưng kém hơn; `large-v3` chậm và kỹ hơn |
+| `WHISPER_MODEL` | `large-v3-turbo` | Xem [Chọn model](#chọn-model) |
+| `WHISPER_INTEL` | `0` | `1` để nghe bằng chip đồ họa Intel nếu máy hợp: nhanh hơn, hợp với video tiếng rõ |
 | `WHISPER_DEVICE` | `auto` | Thiết bị chạy nhận diện |
 | `WHISPER_COMPUTE` | `int8` | Kiểu tính toán của model |
 | `WHISPER_PROMPT` | trống | Gợi ý tên riêng cho máy nghe |
 | `WHISPER_MODEL_VI`, `WHISPER_MODEL_JA`... | trống | Model riêng cho một tiếng gốc, dùng khi có `--from` |
-| `SPEAKER_THRESHOLD` | `0.7` | Ngưỡng gom giọng, cao hơn thì ra ít người hơn |
+| `SPEAKER_ENGINE` | `nemotron` | Xem [Chọn model](#chọn-model) |
+| `SPEAKER_THRESHOLD` | `0.7` | Ngưỡng gom giọng của `titanet`, cao hơn thì ra ít người hơn |
 | `PUNCTUATE` | `1` | AI chèn dấu câu máy nghe bỏ sót và chọn chỗ ngắt câu dài; `0` để tắt |
 | `DUB_ENGINE` | `edge` | Nguồn giọng đọc: `edge`, `openai`, hoặc `piper` (chạy trên máy) |
 | `DUB_VOICE` | trống | Giọng mặc định; với `piper` là đường dẫn file `.onnx` |
 | `RESCUE` | `1` | Tìm lời bị nhạc và tiếng động che; `0` để tắt cho nhanh |
+| `SONGS` | `1` | Đánh dấu dòng nghe như nhạc, bài hát để bạn xem lại |
+| `CROSS_CHECK` | `0` | `1` để Parakeet nghe lại và đánh dấu dòng mà hai model nghe khác nhau. Trên phim thử, cách này bắt được 4 trong 8 dòng sai và báo oan 3 dòng. 25 thứ tiếng châu Âu, tải 460 MB |
+| `SHOTS` | `1` | Dời mép phụ đề về chỗ chuyển cảnh gần đó, không cắt lúc còn đang nói. Trên phim thử, số dòng lệch cảnh giảm từ 28 xuống 10 trong 68 |
 | `HARDWARE_VIDEO` | `1` | Gắn phụ đề bằng chip đồ họa Intel nếu máy có. Khi thử thì nhanh khoảng gấp đôi, hình không kém, nhưng file nặng hơn khoảng 25%; `0` để luôn dùng CPU |
 | `LIVE_MODEL` | `small` | Model nghe cho phụ đề trực tiếp của tiện ích; `base` nhanh hơn nhưng kém hơn |
 | `FONT` | `Segoe UI` | Font khi gắn phụ đề vào video |
@@ -360,7 +382,9 @@ Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -
 
 ## Xử lý video khó
 
-**Nhiều người nói.** Dùng `--speakers`, thêm `--num-speakers` nếu biết số người. Tính năng này chạy trên máy và tải thêm khoảng 47 MB ở lần đầu. Nhãn người nói là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm. Với phim, một người thường bị tách thành nhiều nhãn; AI gom lại trong hồ sơ, ví dụ `S2, S4; có thể S8`, và bạn sửa được.
+**Nhiều người nói.** Dùng `--speakers`, thêm `--num-speakers` nếu biết số người. Tính năng này chạy trên máy và tải thêm khoảng 68 MB ở lần đầu. Nhãn người nói là máy đoán: giọng giống nhau, nói chồng nhau hoặc câu rất ngắn dễ bị gán nhầm. Nếu một người bị tách thành nhiều nhãn, AI gom lại trong hồ sơ, ví dụ `S2, S4; có thể S8`, và bạn sửa được.
+
+**Phim nhiều tập.** Ghi cùng một tên phim cho mọi tập (`--series "Tên"`, hoặc ô **Bộ phim nhiều tập**). Nhân vật, xưng hô và thuật ngữ được lưu sau mỗi tập và dùng lại ở tập sau. Chỗ bạn đã sửa trong hồ sơ luôn được ưu tiên hơn điều AI viết. File nằm trong `data/series`.
 
 **Phim có nhạc và tiếng động.** SubBridge tự xử lý: ở những khoảng ồn mà chưa ra chữ, nó tách giọng để tìm chỗ có người nói, nghe lại chỗ đó hai lần (bản gốc và bản đã tách) và chỉ nhận khi hai lần giống nhau. Đo trên cả phim [Tears of Steel](https://mango.blender.org) (12 phút, nhiều cảnh bắn nhau) so với phụ đề tiếng Anh chính thức:
 
@@ -370,7 +394,7 @@ Với trợ lý như Antigravity CLI hay Grok, đặt ví dụ `AI_COMMAND=agy -
 | Phụ đề bắt đầu đúng lúc (±0,5 giây) | 40,8% | 57,9% |
 | Số phụ đề (bản chính thức có 76) | 52 | 68 |
 
-Phần còn sai gồm cả tiếng hét, cách viết khác nhau (Tom và Thom, ten và 10) và lời radio mà bản chính thức không ghi. Phim này mất khoảng 8 phút để nghe trên CPU 8 luồng. Video ít tiếng ồn hầu như không chậm thêm. Tắt bằng `RESCUE=0`.
+Kết quả dao động giữa các lần chạy. Một lần chạy trọn sau đó, có bật chip Intel, sai 32,0%. Phần còn sai gồm cả tiếng hét, cách viết khác nhau (Tom và Thom, ten và 10) và lời radio mà bản chính thức không ghi. Phim này mất 7-8 phút để nghe, phần lớn là để tách giọng. Video ít tiếng ồn hầu như không chậm thêm. Tắt bằng `RESCUE=0`.
 
 **Nhạc to ngang giọng suốt video.** Khi vẫn thấy mất chữ, thử `--music` để nghe thẳng bản đã tách giọng. Cách này có lúc làm kết quả kém đi nên không bật sẵn. Tỉ lệ sai đo trên hai đoạn 25 giây, nhạc to ngang giọng, so với bản máy nghe từ tiếng sạch:
 
@@ -474,7 +498,9 @@ python -m pytest -q
 | [transcribe.py](subbridge/transcribe.py) | Nhận diện lời nói |
 | [separate.py](subbridge/separate.py) | Tách giọng khỏi nhạc |
 | [speakers.py](subbridge/speakers.py) | Phân biệt người nói |
+| [nemotron.py](subbridge/nemotron.py), [parakeet.py](subbridge/parakeet.py), [intel.py](subbridge/intel.py) | Model người nói, model nghe thứ hai, chip Intel |
 | [segment.py](subbridge/segment.py) | Ngắt dòng, chỉnh thời gian |
+| [shots.py](subbridge/shots.py), [series.py](subbridge/series.py), [song.py](subbridge/song.py) | Chuyển cảnh, hồ sơ dùng chung giữa các tập, nhận nhạc |
 | [translate.py](subbridge/translate.py) | Lập hồ sơ, dịch, soát lại |
 | [dub.py](subbridge/dub.py) | Chọn giọng, tạo giọng đọc, xếp khớp thời gian |
 | [doubt.py](subbridge/doubt.py) | Tìm dòng đáng ngờ |

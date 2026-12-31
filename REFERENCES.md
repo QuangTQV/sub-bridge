@@ -35,6 +35,28 @@ Số liệu lấy từ GitHub ngày 29/12/2026. Nhận xét dựa trên mô tả
 | [silero-vad](https://github.com/snakers4/silero-vad) | 11.023 | MIT | Dò đoạn có giọng nói |
 | [ffsubsync](https://github.com/smacke/ffsubsync) | 8.014 | MIT | Tự khớp phụ đề lệch thời gian |
 
+## Bổ sung ngày 31/12/2026
+
+Đã đọc README, tài liệu và một phần code; chưa cài chạy ứng dụng nào. Riêng model Parakeet đã đo thử trên máy.
+
+| Dự án | Sao | Giấy phép | Nên học gì |
+| --- | --- | --- | --- |
+| [finesub](https://github.com/caca2331/finesub) | 163 | GPL-3.0 | Dùng model nghe thứ hai để kiểm chéo chỗ hổng, kho tên riêng dùng lại giữa các video, [ghi chép đo đạc về phân biệt người nói](https://github.com/caca2331/finesub/blob/main/docs/diarization-findings.md) |
+| [VoxWeave](https://github.com/hali0515/VoxWeave) | 5 | MIT | Nhận ra bài hát để bỏ qua, khớp mép phụ đề với chỗ chuyển cảnh, thư viện giọng nhân vật dùng cho nhiều tập, sửa chữ rồi khớp lại thời gian |
+| [WhisperJAV](https://github.com/meizhong986/WhisperJAV) | 2.623 | MIT | Hai lượt nghe bằng hai bộ khác nhau rồi ghép, cắt theo cảnh âm thanh |
+| [SmartSub](https://github.com/buxuku/SmartSub) | 6.460 | MIT | Tăng tốc bằng chip đồ họa Intel, AMD qua Vulkan (whisper.cpp) |
+| [onnx-asr](https://github.com/istupakov/onnx-asr) | 409 | MIT | Chạy Parakeet, Canary, Qwen3-ASR trên CPU, OpenVINO, DirectML |
+| [MOSS-Transcribe-Diarize](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize) | 2.389 | Apache-2.0 | Một model vừa nghe vừa phân biệt người nói |
+| [MioSub](https://github.com/corvo007/MioSub) | 853 | AGPL-3.0 | Quy trình tách thuật ngữ và nhãn người nói trước khi dịch |
+
+**Đo Parakeet TDT 0.6B v3 (int8, qua sherpa-onnx) trên Tears of Steel, i5-1135G7.** Sai chữ tính trên toàn bộ lời, khác cách chia theo phút của lệnh `eval`.
+
+| | Parakeet | Whisper large-v3-turbo |
+| --- | --- | --- |
+| Đoạn ít ồn, 3 phút | 4,4 giây, sai 16,0% | 24-29 giây, sai 16,0% |
+| Cả phim, một lượt nghe | 15 giây, sai 38,0% | 84 giây, sai 35,3% |
+| Cả phim, có tách giọng | 17 giây chưa tính tách giọng, sai 23,4% | khoảng 8 phút đủ các bước, sai 20,4% |
+
 ## Lưu ý giấy phép
 
 - **GPL-3.0:** học ý tưởng thì được. Chép code vào dự án thì khi phát hành phải theo GPL-3.0.
@@ -48,3 +70,14 @@ Số liệu lấy từ GitHub ngày 29/12/2026. Nhận xét dựa trên mô tả
 3. Dịch theo lô bằng AI, kèm vài câu trước sau và bảng thuật ngữ.
 4. Màn hình duyệt: bản gốc cạnh bản dịch, sửa từng dòng.
 5. Xuất SRT, VTT; gắn vào video là tùy chọn.
+
+### Đã làm từ danh sách này
+
+| Ý tưởng | Kết quả đo |
+| --- | --- |
+| Nemotron-3 phân biệt người nói | Phim thử: 6-7 giọng thay vì 22, nhanh gần gấp đôi. Mặc định |
+| Whisper trên chip đồ họa Intel | Dùng OpenVINO chính thức cho phần mã hóa, không dùng bản Vulkan do bên thứ ba dựng sẵn. 12 phút giọng Việt: 178 giây so với 436, sai 11,3% so với 11,5%. Phim ồn có vẻ kém hơn CPU nên mặc định tắt |
+| Parakeet kiểm chéo | Bắt 4 trong 8 dòng sai, báo oan 3. Tùy chọn; cũng chọn được làm model nghe |
+| Hồ sơ dùng chung nhiều tập | Tập 2 giữ đúng xưng hô và thuật ngữ của tập 1 khi thử với Claude Code |
+| Khớp chỗ chuyển cảnh | Dòng lệch cảnh giảm từ 28 xuống 10 trong 68 |
+| Nhận nhạc | Đánh dấu, không tự xóa |
